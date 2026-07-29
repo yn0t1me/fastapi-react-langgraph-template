@@ -3,7 +3,7 @@
   "name": "fastapi-react-langgraph-template",
   "title": "FastAPI React LangGraph Template",
   "description": "Build a personal reusable FastAPI + React template with LangGraph integration.",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

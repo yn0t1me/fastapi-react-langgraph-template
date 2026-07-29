@@ -1,0 +1,30 @@
+# Environment files may contain provider credentials and local configuration.
+.env
+.env.*
+!.env.example
+
+# Python virtual environments, caches, and test reports.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Node.js dependencies, Vite output, and test coverage.
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Explicitly configured local application log output.
+logs/
+*.log
+
+# Local editor and operating-system metadata.
+.DS_Store
+.idea/
+.vscode/
