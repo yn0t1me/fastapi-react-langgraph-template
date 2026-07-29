@@ -2,12 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 
 import httpx
 import pytest
+from app.api.routes.chat import (
+    get_chat_stream_factory,
+    serialize_sse_event,
+    stream_sse_events,
+)
 from app.config import Settings
 from app.main import create_app
+from app.schemas.chat import (
+    DoneEventPayload,
+    ErrorEventPayload,
+    SseEventType,
+    TokenEventPayload,
+)
+from app.services.chat_service import ChatStreamEvent
 from fastapi import FastAPI, HTTPException, Query
 
 
@@ -78,3 +91,114 @@ async def test_validation_error_uses_public_error_envelope(
         "code": "validation_error",
         "message": "The request is invalid.",
     }
+
+
+def token_event(text: str) -> ChatStreamEvent:
+    return ChatStreamEvent(
+        event_type=SseEventType.TOKEN, payload=TokenEventPayload(text=text)
+    )
+
+
+async def event_stream(*events: ChatStreamEvent) -> AsyncIterator[ChatStreamEvent]:
+    for event in events:
+        yield event
+
+
+async def test_chat_stream_returns_ordered_sse_frames(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    async def fake_stream(_request: object) -> AsyncIterator[ChatStreamEvent]:
+        yield token_event("hello")
+        yield token_event(" world")
+        yield ChatStreamEvent(event_type=SseEventType.DONE, payload=DoneEventPayload())
+
+    app.dependency_overrides[get_chat_stream_factory] = lambda: fake_stream
+    try:
+        async with client.stream(
+            "POST",
+            "/api/v1/chat/stream",
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        ) as response:
+            body = b"".join([chunk async for chunk in response.aiter_bytes()]).decode()
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-cache"
+    assert response.headers["x-accel-buffering"] == "no"
+    assert body == (
+        'event: token\ndata: {"text":"hello"}\n\n'
+        'event: token\ndata: {"text":" world"}\n\n'
+        "event: done\ndata: {}\n\n"
+    )
+
+
+async def test_malformed_chat_request_returns_json_error_before_streaming(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.post("/api/v1/chat/stream", json={"messages": []})
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "code": "validation_error",
+        "message": "The request is invalid.",
+    }
+    assert response.headers["content-type"].startswith("application/json")
+
+
+async def test_chat_service_error_is_an_sse_error_without_done(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    async def fake_stream(_request: object) -> AsyncIterator[ChatStreamEvent]:
+        yield ChatStreamEvent(
+            event_type=SseEventType.ERROR,
+            payload=ErrorEventPayload(code="chat_stream_failed", message="Try again."),
+        )
+
+    app.dependency_overrides[get_chat_stream_factory] = lambda: fake_stream
+    try:
+        response = await client.post(
+            "/api/v1/chat/stream",
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    expected_frame = (
+        'event: error\ndata: {"code":"chat_stream_failed","message":"Try again."}\n\n'
+    )
+    assert response.text == expected_frame
+
+
+async def test_sse_helper_stops_before_yielding_after_disconnect() -> None:
+    async def disconnected() -> bool:
+        return True
+
+    frames = [
+        frame
+        async for frame in stream_sse_events(
+            event_stream(token_event("must not be sent")), disconnected
+        )
+    ]
+
+    assert frames == []
+
+
+async def test_sse_helper_propagates_cancellation_without_an_error_frame() -> None:
+    async def cancelled_stream() -> AsyncIterator[ChatStreamEvent]:
+        raise asyncio.CancelledError
+        yield token_event("unreachable")
+
+    async def connected() -> bool:
+        return False
+
+    with pytest.raises(asyncio.CancelledError):
+        _ = [frame async for frame in stream_sse_events(cancelled_stream(), connected)]
+
+
+def test_sse_frame_escapes_embedded_newlines() -> None:
+    assert serialize_sse_event(token_event("first\nsecond")) == (
+        'event: token\ndata: {"text":"first\\nsecond"}\n\n'
+    )
