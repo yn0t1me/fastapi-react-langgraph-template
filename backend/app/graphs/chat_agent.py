@@ -36,7 +36,9 @@ def create_chat_model(settings: Settings | None = None) -> ChatOpenAI:
 
     active_settings = settings or get_settings()
     if active_settings.openai_api_key is None:
-        msg = "OPENAI_API_KEY must be configured before creating the chat graph."
+        msg = (
+            "TEMPLATE_OPENAI_API_KEY must be configured before creating the chat graph."
+        )
         raise ProviderConfigurationError(msg)
 
     if active_settings.openai_base_url is not None:

@@ -9,12 +9,12 @@ def test_settings_use_safe_defaults_without_a_local_environment_file(
     monkeypatch,
 ) -> None:
     for name in (
-        "OPENAI_API_KEY",
-        "OPENAI_BASE_URL",
-        "OPENAI_MODEL",
-        "APP_LOG_LEVEL",
-        "APP_LOG_FILE",
-        "APP_LOG_MESSAGE_PREVIEWS",
+        "TEMPLATE_OPENAI_API_KEY",
+        "TEMPLATE_OPENAI_BASE_URL",
+        "TEMPLATE_OPENAI_MODEL",
+        "TEMPLATE_APP_LOG_LEVEL",
+        "TEMPLATE_APP_LOG_FILE",
+        "TEMPLATE_APP_LOG_MESSAGE_PREVIEWS",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -31,9 +31,9 @@ def test_settings_use_safe_defaults_without_a_local_environment_file(
 def test_settings_treat_blank_optional_environment_values_as_unset(
     monkeypatch,
 ) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "")
-    monkeypatch.setenv("OPENAI_BASE_URL", "")
-    monkeypatch.setenv("APP_LOG_FILE", "")
+    monkeypatch.setenv("TEMPLATE_OPENAI_API_KEY", "")
+    monkeypatch.setenv("TEMPLATE_OPENAI_BASE_URL", "")
+    monkeypatch.setenv("TEMPLATE_APP_LOG_FILE", "")
 
     settings = Settings(_env_file=None)
 
@@ -45,7 +45,8 @@ def test_settings_treat_blank_optional_environment_values_as_unset(
 def test_settings_read_values_from_an_environment_file(tmp_path: Path) -> None:
     environment_file = tmp_path / ".env"
     environment_file.write_text(
-        "OPENAI_MODEL=local-compatible-model\nAPP_LOG_LEVEL=WARNING\n",
+        "TEMPLATE_OPENAI_MODEL=local-compatible-model\n"
+        "TEMPLATE_APP_LOG_LEVEL=WARNING\n",
         encoding="utf-8",
     )
 
@@ -55,15 +56,35 @@ def test_settings_read_values_from_an_environment_file(tmp_path: Path) -> None:
     assert settings.app_log_level == "WARNING"
 
 
+def test_project_prefix_ignores_inherited_openai_environment(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Project settings must not read a developer's generic OpenAI variables."""
+
+    monkeypatch.setenv("OPENAI_API_KEY", "global-key")
+    monkeypatch.setenv("OPENAI_MODEL", "global-model")
+    environment_file = tmp_path / ".env"
+    environment_file.write_text(
+        "TEMPLATE_OPENAI_API_KEY=project-key\nTEMPLATE_OPENAI_MODEL=project-model\n",
+        encoding="utf-8",
+    )
+
+    settings = Settings(_env_file=environment_file)
+
+    assert settings.openai_api_key is not None
+    assert settings.openai_api_key.get_secret_value() == "project-key"
+    assert settings.openai_model == "project-model"
+
+
 def test_settings_parse_environment_values_without_serializing_the_secret(
     monkeypatch,
 ) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "test-secret")
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://example.test/v1")
-    monkeypatch.setenv("OPENAI_MODEL", "compatible-model")
-    monkeypatch.setenv("APP_LOG_LEVEL", "debug")
-    monkeypatch.setenv("APP_LOG_FILE", "logs/backend.log")
-    monkeypatch.setenv("APP_LOG_MESSAGE_PREVIEWS", "true")
+    monkeypatch.setenv("TEMPLATE_OPENAI_API_KEY", "test-secret")
+    monkeypatch.setenv("TEMPLATE_OPENAI_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("TEMPLATE_OPENAI_MODEL", "compatible-model")
+    monkeypatch.setenv("TEMPLATE_APP_LOG_LEVEL", "debug")
+    monkeypatch.setenv("TEMPLATE_APP_LOG_FILE", "logs/backend.log")
+    monkeypatch.setenv("TEMPLATE_APP_LOG_MESSAGE_PREVIEWS", "true")
 
     settings = Settings(_env_file=None)
 

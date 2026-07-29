@@ -12,11 +12,12 @@ ENVIRONMENT_FILE = BACKEND_DIRECTORY / ".env"
 
 
 class Settings(BaseSettings):
-    """Settings loaded from process environment and the local backend ``.env`` file."""
+    """Settings loaded from project-prefixed environment sources."""
 
     model_config = SettingsConfigDict(
         env_file=ENVIRONMENT_FILE,
         env_file_encoding="utf-8",
+        env_prefix="TEMPLATE_",
         extra="ignore",
     )
 

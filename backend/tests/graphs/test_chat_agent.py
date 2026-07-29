@@ -86,7 +86,7 @@ def test_graph_routes_tool_call_then_returns_to_model() -> None:
 def test_model_creation_requires_an_api_key_without_constructing_a_client() -> None:
     """Provider validation happens at graph-use time rather than module import."""
 
-    with pytest.raises(ProviderConfigurationError, match="OPENAI_API_KEY"):
+    with pytest.raises(ProviderConfigurationError, match="TEMPLATE_OPENAI_API_KEY"):
         create_chat_model(Settings(_env_file=None, openai_api_key=None))
 
 
