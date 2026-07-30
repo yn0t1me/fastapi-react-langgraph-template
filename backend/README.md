@@ -9,6 +9,8 @@ FastAPI 和 LangGraph 后端。完整的仓库级运行说明、API 契约、GLM
 ```bash
 uv sync --all-groups
 cp .env.example .env
+# In the repository root, start only local database infrastructure:
+# docker compose up -d postgres
 uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -19,12 +21,35 @@ TEMPLATE_OPENAI_API_KEY=replace-with-your-provider-key
 TEMPLATE_OPENAI_BASE_URL=
 TEMPLATE_OPENAI_MODEL=gpt-4.1-mini
 
+TEMPLATE_POSTGRES_URL=postgresql+asyncpg://fastapi_langgraph:fastapi_langgraph@127.0.0.1:5432/fastapi_langgraph
+TEMPLATE_CHECKPOINT_POSTGRES_URL=postgresql://fastapi_langgraph:fastapi_langgraph@127.0.0.1:5432/fastapi_langgraph
+
 TEMPLATE_APP_LOG_LEVEL=INFO
 TEMPLATE_APP_LOG_FILE=
 TEMPLATE_APP_LOG_MESSAGE_PREVIEWS=false
 ```
 
 `TEMPLATE_OPENAI_BASE_URL` 留空时使用 OpenAI 默认地址；使用兼容服务时填写服务的 API 根地址。所有模型凭据仅放在这个后端 `.env`，不要提交，也不要传入前端。
+
+## PostgreSQL Infrastructure
+
+PostgreSQL is the only service managed by Docker Compose. Run FastAPI and the
+frontend from their normal host terminals. The Compose defaults use the local
+`postgres:16-alpine` image and are for development only; change credentials in
+a real environment file or deployment configuration before using a shared
+database.
+
+From the repository root:
+
+```bash
+docker compose up -d postgres
+cd backend
+uv run python -m app.db.checkpoint_setup
+```
+
+The explicit command creates/upgrades only LangGraph-owned checkpoint tables.
+The Alembic migration environment and conversation persistence arrive in the
+next reviewed steps. Neither command is called by FastAPI startup.
 
 健康检查：
 

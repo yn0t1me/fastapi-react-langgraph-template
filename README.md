@@ -39,6 +39,10 @@ Agent 在模型返回工具调用时，会执行唯一的只读本地演示工�
 
 尚未包含：认证、用户/会话持久化、PostgreSQL、LangGraph durable checkpoint、Docker Compose、生产部署与 CORS 配置、CI/CD、Langfuse/LangSmith 或其他第三方可观测性、Playwright E2E 测试。这些应在后续独立模块中加入，而不是假定已经存在。
 
+> PostgreSQL persistence and durable checkpoints are currently being added on
+> the `feature/postgresql-checkpoints` branch. The database infrastructure is
+> present there, while conversation APIs and UI arrive in later reviewed steps.
+
 ## 前置条件
 
 - Python `3.12`。
@@ -119,6 +123,16 @@ VITE_API_BASE_URL=http://127.0.0.1:8000
 ## 本地启动
 
 日常开发建议直接在宿主机的两个终端运行应用，以便查看热重载和日志。
+
+当使用 PostgreSQL persistence 分支时，先从仓库根目录启动数据库基础设施；这不会容器化后端或前端：
+
+```bash
+docker compose up -d postgres
+cd backend
+uv run python -m app.db.checkpoint_setup
+```
+
+checkpoint 初始化始终显式运行，不由 FastAPI 启动自动执行。Alembic 应用迁移与会话 API 会在后续已审查步骤加入。
 
 终端 1：
 
