@@ -52,6 +52,12 @@ uv run python -m app.db.checkpoint_setup
 checkpointer command creates/upgrades only LangGraph-owned checkpoint tables.
 Neither command is called by FastAPI startup.
 
+To run the PostgreSQL integration checks after the service is healthy:
+
+```bash
+uv run pytest -o addopts="" -m integration
+```
+
 健康检查：
 
 ```bash

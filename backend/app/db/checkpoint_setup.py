@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import asyncio
 
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from app.config import Settings
+from app.db.checkpointer import (
+    CheckpointerConfigurationError as _CheckpointerConfigurationError,
+)
+from app.db.checkpointer import open_checkpointer
 
-from app.config import Settings, get_settings
-
-
-class CheckpointerConfigurationError(ValueError):
-    """Raised when explicit checkpoint bootstrap lacks a connection URL."""
+CheckpointerConfigurationError = _CheckpointerConfigurationError
 
 
 async def setup_checkpointer(settings: Settings | None = None) -> None:
@@ -20,13 +20,7 @@ async def setup_checkpointer(settings: Settings | None = None) -> None:
     FastAPI startup must never modify persistent schemas.
     """
 
-    active_settings = settings or get_settings()
-    if active_settings.checkpoint_postgres_url is None:
-        msg = "TEMPLATE_CHECKPOINT_POSTGRES_URL must be configured."
-        raise CheckpointerConfigurationError(msg)
-
-    connection_url = active_settings.checkpoint_postgres_url.get_secret_value()
-    async with AsyncPostgresSaver.from_conn_string(connection_url) as saver:
+    async with open_checkpointer(settings) as saver:
         await saver.setup()
 
 
