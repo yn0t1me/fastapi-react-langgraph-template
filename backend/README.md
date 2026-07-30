@@ -44,12 +44,13 @@ From the repository root:
 ```bash
 docker compose up -d postgres
 cd backend
+uv run alembic upgrade head
 uv run python -m app.db.checkpoint_setup
 ```
 
-The explicit command creates/upgrades only LangGraph-owned checkpoint tables.
-The Alembic migration environment and conversation persistence arrive in the
-next reviewed steps. Neither command is called by FastAPI startup.
+`alembic upgrade head` creates/upgrades application-owned tables. The explicit
+checkpointer command creates/upgrades only LangGraph-owned checkpoint tables.
+Neither command is called by FastAPI startup.
 
 健康检查：
 

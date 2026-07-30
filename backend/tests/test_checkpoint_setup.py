@@ -12,4 +12,4 @@ from app.db.checkpoint_setup import (
 
 async def test_setup_checkpointer_requires_a_configured_url() -> None:
     with pytest.raises(CheckpointerConfigurationError):
-        await setup_checkpointer(Settings())
+        await setup_checkpointer(Settings(_env_file=None))
