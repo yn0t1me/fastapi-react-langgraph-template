@@ -1,51 +1,24 @@
 # Database Guidelines
 
-> Database patterns and conventions for this project.
+## Current Contract
 
----
+The first milestone intentionally has no database, repository, migration
+directory, server-side conversation store, or LangGraph checkpointer. A chat
+request carries all browser-memory history and graph state lasts only for that
+request.
 
-## Overview
+## Good / Base / Bad Cases
 
-<!--
-Document your project's database conventions here.
+- Good: a refresh starts a new empty conversation and a follow-up request sends
+  its completed prior messages again.
+- Base: add `db/`, repositories, migrations, PostgreSQL Compose services, and
+  a checkpointer together in a separately reviewed persistence module.
+- Bad: introduce a process-global list/dict as an implicit session store. It
+  produces non-durable, cross-user state and hides future migration work.
 
-Questions to answer:
-- What ORM/query library do you use?
-- How are migrations managed?
-- What are the naming conventions for tables/columns?
-- How do you handle transactions?
--->
+## Future Trigger
 
-(To be filled by the team)
-
----
-
-## Query Patterns
-
-<!-- How should queries be written? Batch operations? -->
-
-(To be filled by the team)
-
----
-
-## Migrations
-
-<!-- How to create and run migrations -->
-
-(To be filled by the team)
-
----
-
-## Naming Conventions
-
-<!-- Table names, column names, index names -->
-
-(To be filled by the team)
-
----
-
-## Common Mistakes
-
-<!-- Database-related mistakes your team has made -->
-
-(To be filled by the team)
+Before adding persistence, define the database schema, transaction boundary,
+repository interface, migration command, retention/privacy policy, and how a
+session identifier changes the existing chat request contract. Update this
+document before implementation.

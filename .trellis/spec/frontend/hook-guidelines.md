@@ -1,51 +1,67 @@
 # Hook Guidelines
 
-> How hooks are used in this project.
+## Scenario: Streaming Chat Orchestration
 
----
+### 1. Scope / Trigger
 
-## Overview
+`useChat` bridges the typed SSE client and React rendering. It must manage a
+single active request without putting long-lived conversation state on the
+server.
 
-<!--
-Document your project's hook conventions here.
+### 2. Signatures
 
-Questions to answer:
-- What custom hooks do you have?
-- How do you handle data fetching?
-- What are the naming conventions?
-- How do you share stateful logic?
--->
+```ts
+interface UseChatResult {
+  messages: ChatMessage[];
+  status: 'idle' | 'streaming';
+  error: ErrorEventPayload | null;
+  send: (content: string) => Promise<void>;
+  stop: () => void;
+}
+```
 
-(To be filled by the team)
+### 3. Contracts
 
----
+- Hooks start with `use` and own stateful orchestration, not visual markup.
+- `send` trims input, ignores blank input and duplicate sends, then creates a
+  completed user message plus a streaming assistant placeholder.
+- The request contains completed history plus the new user message; it never
+  includes the pending assistant placeholder.
+- `token` appends text, `done` completes the placeholder, and safe `error`
+  becomes hook error state.
+- `stop` aborts the active `AbortController`; received text remains usable and
+  cancellation does not become a visible error.
 
-## Custom Hook Patterns
+### 4. Validation & Error Matrix
 
-<!-- How to create and structure custom hooks -->
+| Condition | Hook behavior |
+|---|---|
+| Blank input | no request or state change |
+| Active request | ignore another `send` |
+| Token | append to matching placeholder |
+| Done | complete placeholder and return idle |
+| Abort | retain content, complete placeholder, return idle |
+| Client/SSE failure | return idle and expose safe error |
 
-(To be filled by the team)
+### 5. Good / Base / Bad Cases
 
----
+- Good: store the active controller in a ref so Stop and duplicate-send checks
+  observe current work without stale closures.
+- Base: use functional state updates for token accumulation.
+- Bad: submit a pending assistant message back to the API or display an abort
+  as `chat_stream_failed`.
 
-## Data Fetching
+### 6. Tests Required
 
-<!-- How data fetching is handled (React Query, SWR, etc.) -->
+Mock the stream and assert token accumulation, complete ordered history,
+duplicate lockout, Stop behavior, blank input rejection, and safe error state.
 
-(To be filled by the team)
+### 7. Wrong vs Correct
 
----
+```ts
+// Wrong: this sends the placeholder too.
+messages: allMessages.map(toRequestMessage)
 
-## Naming Conventions
-
-<!-- Hook naming rules (use*, etc.) -->
-
-(To be filled by the team)
-
----
-
-## Common Mistakes
-
-<!-- Hook-related mistakes your team has made -->
-
-(To be filled by the team)
+// Correct
+messages: messages.filter((message) => message.status === 'complete')
+```
