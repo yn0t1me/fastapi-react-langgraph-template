@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Protocol, cast
 from uuid import UUID
 
@@ -37,6 +38,12 @@ class ConversationRepository(Protocol):
         status: str,
         content: str,
     ) -> Message | None: ...
+
+    async def update_message(
+        self, message: Message, *, content: str, status: str
+    ) -> None: ...
+
+    async def commit(self) -> None: ...
 
 
 class SqlAlchemyConversationRepository:
@@ -103,5 +110,17 @@ class SqlAlchemyConversationRepository:
             content=content,
         )
         self._session.add(message)
+        conversation.updated_at = datetime.now(UTC)
         await self._session.flush()
         return message
+
+    async def update_message(
+        self, message: Message, *, content: str, status: str
+    ) -> None:
+        message.content = content
+        message.status = status
+        message.conversation.updated_at = datetime.now(UTC)
+        await self._session.flush()
+
+    async def commit(self) -> None:
+        await self._session.commit()

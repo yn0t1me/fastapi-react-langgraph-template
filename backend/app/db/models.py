@@ -43,6 +43,7 @@ class Conversation(Base):
         back_populates="conversation",
         cascade="all, delete-orphan",
         passive_deletes=True,
+        order_by="Message.created_at, Message.id",
     )
 
 

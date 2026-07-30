@@ -12,7 +12,9 @@ from app.api.routes.chat import (
     serialize_sse_event,
     stream_sse_events,
 )
+from app.api.routes.conversations import get_service
 from app.config import Settings
+from app.db.models import Conversation
 from app.main import create_app
 from app.schemas.chat import (
     DoneEventPayload,
@@ -145,6 +147,47 @@ async def test_malformed_chat_request_returns_json_error_before_streaming(
         "message": "The request is invalid.",
     }
     assert response.headers["content-type"].startswith("application/json")
+
+
+async def test_conversation_routes_reject_a_non_uuid_local_owner_id(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.get(
+        "/api/v1/conversations", headers={"X-Local-Owner-Id": "not-a-uuid"}
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "code": "http_error",
+        "message": "The request is invalid.",
+    }
+
+
+async def test_conversation_routes_forward_a_canonical_owner_id(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    owner_id = "a7ea6a31-2872-4e99-aafb-7d0d4f4ee727"
+    recorded: list[str] = []
+
+    class FakeConversationService:
+        async def list(self, received_owner_id: str) -> list[Conversation]:
+            recorded.append(received_owner_id)
+            return []
+
+    async def fake_service() -> AsyncIterator[FakeConversationService]:
+        yield FakeConversationService()
+
+    app.dependency_overrides[get_service] = fake_service
+    try:
+        response = await client.get(
+            "/api/v1/conversations", headers={"X-Local-Owner-Id": owner_id.upper()}
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json() == []
+    assert recorded == [owner_id]
 
 
 async def test_chat_service_error_is_an_sse_error_without_done(
