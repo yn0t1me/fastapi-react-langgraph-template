@@ -84,58 +84,58 @@ than only disconnected framework scaffolding.
 
 ## Acceptance Criteria
 
-- [ ] A new developer can configure environment variables from documented
+- [x] A new developer can configure environment variables from documented
   examples and start the backend and frontend locally.
-- [ ] Backend installation and commands are reproducible with `uv sync` and
+- [x] Backend installation and commands are reproducible with `uv sync` and
   `uv run`, without requiring a manually activated virtual environment.
-- [ ] Frontend installation and commands use `pnpm`, with its version and
+- [x] Frontend installation and commands use `pnpm`, with its version and
   lockfile represented in the repository rather than relying on a global
   package-manager version.
-- [ ] The chat UI uses Tailwind CSS without a separate component-library
+- [x] The chat UI uses Tailwind CSS without a separate component-library
   dependency, and it does not duplicate long conditional class lists across
   components.
-- [ ] The chat request, message, and SSE event shapes are represented in both
+- [x] The chat request, message, and SSE event shapes are represented in both
   backend Pydantic schemas and frontend feature types, with tests updated when
   either contract changes.
-- [ ] New source follows the agreed backend layering and frontend feature
+- [x] New source follows the agreed backend layering and frontend feature
   layout; persistence directories are not created until a real persistence
   module is added.
-- [ ] Automated tests do not require a real API key, external provider call,
+- [x] Automated tests do not require a real API key, external provider call,
   or browser end-to-end test runner.
-- [ ] Validation and pre-stream failures return a JSON `{ code, message }`
+- [x] Validation and pre-stream failures return a JSON `{ code, message }`
   error; failures after a stream starts emit the same payload through an SSE
   `error` event, without exposing provider internals or secrets.
-- [ ] Application logs are visible in the manually started backend terminal;
+- [x] Application logs are visible in the manually started backend terminal;
   an explicitly configured local rotating-file handler works without recording
   secrets or full conversation content, and its output directory is ignored by
   Git.
-- [ ] The documented health and streaming endpoints use the `/api/v1` prefix,
+- [x] The documented health and streaming endpoints use the `/api/v1` prefix,
   and the frontend makes its streaming request through a centralized API URL
   configuration.
-- [ ] The documented backend and frontend quality commands run successfully
+- [x] The documented backend and frontend quality commands run successfully
   and enforce formatting, linting, static typing, tests, and a frontend
   production build without live provider access.
-- [ ] The frontend can call the FastAPI service and visibly render a response
+- [x] The frontend can call the FastAPI service and visibly render a response
   from the example LangGraph workflow incrementally rather than waiting for a
   complete answer.
-- [ ] The UI prevents duplicate sends during generation and lets the user stop
+- [x] The UI prevents duplicate sends during generation and lets the user stop
   an active stream without leaving its already received content unusable.
-- [ ] A follow-up message receives the previous in-page messages as context,
+- [x] A follow-up message receives the previous in-page messages as context,
   while a browser refresh starts a new empty conversation.
-- [ ] The example graph demonstrates model-to-tool conditional routing and a
+- [x] The example graph demonstrates model-to-tool conditional routing and a
   tool result flowing back to the model, using only a safe built-in tool.
-- [ ] The backend exposes a health check and rejects malformed workflow input
+- [x] The backend exposes a health check and rejects malformed workflow input
   with a clear client-safe response.
-- [ ] Provider credentials remain server-side and no real secret is committed.
-- [ ] A developer can copy the documented `.env.example` file, set provider
+- [x] Provider credentials remain server-side and no real secret is committed.
+- [x] A developer can copy the documented `.env.example` file, set provider
   values once, and start the backend without injecting environment variables
   on every command invocation.
-- [ ] Automated checks cover the backend workflow/API boundary and the
+- [x] Automated checks cover the backend workflow/API boundary and the
   frontend API interaction or presentation path, proportionate to the chosen
   stack.
-- [ ] The README explains the architecture, setup, development commands, and
+- [x] The README explains the architecture, setup, development commands, and
   the intended extension points for future graphs.
-- [ ] The recommended development commands keep backend and frontend logs in
+- [x] The recommended development commands keep backend and frontend logs in
   the developer's terminals, while infrastructure services can be started and
   observed through Docker Compose.
 
@@ -148,7 +148,7 @@ than only disconnected framework scaffolding.
 - A multi-agent tool ecosystem, retrieval pipeline, or visual graph editor.
 - Tools with arbitrary shell, filesystem, external-network, or write access.
 
-## Open Decision
+## Final Decisions
 
 - The default graph uses an OpenAI-compatible API. Configuration supports a
   configurable API base URL and model name so compatible services can replace
@@ -211,16 +211,27 @@ than only disconnected framework scaffolding.
   Pytest/HTTPX, and TypeScript strict mode + ESLint + Prettier + Vitest + React
   Testing Library. Repository scripts expose the documented checks; all checks
   must run without live provider access.
-- Choose backend log verbosity and content policy for local development:
-  request lifecycle/tool events only, or include redacted message excerpts for
-  easier debugging.
+- Backend logs lifecycle/error metadata only. Full request bodies, messages,
+  model output, credentials, and authorization values are never logged.
+  `TEMPLATE_APP_LOG_MESSAGE_PREVIEWS` remains disabled and reserved for a
+  future bounded opt-in policy.
 - The example graph is an agent loop: model -> conditional tool node -> model
   -> end. Its single demonstration tool is local, deterministic, read-only,
   and explicitly limited in scope.
 - The source layout, code-quality toolchain, test layout, import conventions,
-  styling approach, and API type-sharing strategy must be agreed before task
-  activation. The existing Trellis backend/frontend guides are placeholders,
-  not established project conventions.
+  styling approach, and API type-sharing strategy are captured in the active
+  Trellis backend/frontend specifications.
+
+## Completion Evidence
+
+- Browser verification confirmed incremental token rendering with a configured
+  GLM OpenAI-compatible provider.
+- Backend final check: Ruff format/lint, mypy, and Pytest all passed; Pytest
+  reported `42 passed`.
+- Frontend final check: frozen offline pnpm install, Prettier, ESLint,
+  TypeScript, Vitest (`11 passed`), and production build all passed.
+- Repository integrity check confirmed `.env`, `.venv`, `node_modules`,
+  frontend `dist`, and local logs are ignored and not tracked.
 
 ## Notes
 

@@ -7,7 +7,7 @@ The repository is split into two independently runnable applications:
 ```text
 frontend/ (Vite, React, TypeScript, pnpm)
   browser-memory chat state
-  POST /api/chat/stream with streaming response reader
+  POST /api/v1/chat/stream with streaming response reader
         |
         v
 backend/ (FastAPI, Python, uv)
@@ -27,9 +27,10 @@ never receives provider credentials and does not contain graph-specific code.
   key, optional base URL, model, and logging. The module reports configuration
   failures without leaking secrets, and configures standard-library logging.
 - `app/api`: FastAPI routes and Pydantic request/response/SSE event contracts.
-  It owns HTTP status behavior, CORS configuration for the local Vite origin,
-  and disconnect/cancellation handling.
-- `app/graph`: graph state, model adapter, safe tool registration, and graph
+  It owns HTTP status behavior, SSE framing, and disconnect/cancellation
+  handling. Local Vite requests use the `/api` proxy, so v1 adds no CORS
+  middleware.
+- `app/graphs`: graph state, model adapter, safe tool registration, and graph
   construction. It remains independent of FastAPI request objects.
 - `app/services`: maps validated chat history into graph messages and maps
   graph stream events to the public SSE event protocol.
@@ -48,9 +49,10 @@ model node. The tool returns deterministic, read-only template reference data
 and cannot execute commands, read project files, call arbitrary URLs, or write
 state outside the graph.
 
-The graph uses the configured OpenAI-compatible client. `OPENAI_BASE_URL` is
-optional and permits compatible services; `OPENAI_API_KEY` and a model setting
-are loaded from `.env`.
+The graph uses the configured OpenAI-compatible client. `TEMPLATE_OPENAI_BASE_URL`
+is optional and permits compatible services; `TEMPLATE_OPENAI_API_KEY` and a
+model setting are loaded from `.env`. The `TEMPLATE_` prefix prevents a global
+system `OPENAI_API_KEY` from overriding project configuration.
 
 ## Streaming Contract
 
@@ -135,8 +137,9 @@ frontend tests use Vitest/React Testing Library and mocked `fetch` streams.
 - Frontend tests mock `fetch` streaming and verify message accumulation,
   send lockout, cancel behavior, and API-error presentation.
 - Unit checks must not call a real provider or require a real API key.
-- Backend startup gives an actionable missing-configuration error; health can
-  report process availability without triggering a model invocation.
+- Backend health reports process availability without triggering a model
+  invocation. Missing provider configuration is detected only when a chat graph
+  is requested and becomes a safe SSE configuration error.
 
 ## Rollback
 

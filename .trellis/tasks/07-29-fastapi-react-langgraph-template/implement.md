@@ -8,13 +8,13 @@
   install successfully in the local environment.
 - Keep real credentials out of terminal captures, source files, and tests.
 
-## Ordered Work
+## Completed Work
 
-1. Add root repository hygiene and documentation skeleton.
+1. [x] Add root repository hygiene and documentation skeleton.
    - Add `.gitignore` entries for real environment files and generated output.
    - Add root README architecture, prerequisites, setup, run, test, and future
      persistence extension guidance.
-2. Scaffold the `backend/` uv project.
+2. [x] Scaffold the `backend/` uv project.
    - Define FastAPI, LangGraph/OpenAI-compatible integration, settings,
      streaming, and test dependencies in `pyproject.toml`.
    - Generate and commit `uv.lock`.
@@ -23,51 +23,56 @@
      size-based rotating file handler; ignore local log output.
    - Configure Python 3.12, Ruff, mypy, Pytest, and HTTPX with documented
      scripts or equivalent `uv run` commands.
-3. Implement backend contracts and graph.
+3. [x] Implement backend contracts and graph.
    - Add `GET /api/v1/health` and `POST /api/v1/chat/stream` with validated
      typed chat-history input.
    - Build the safe tool-enabled LangGraph agent loop behind a service adapter.
    - Translate graph/model output into documented `token`, `error`, and `done`
      SSE frames; handle client disconnect/cancellation without leaking errors.
-4. Add backend tests.
+4. [x] Add backend tests.
    - Test request validation, health behavior, stream framing, graph routing,
      safe stream failure, and cancellation where feasible.
    - Mock provider-facing behavior; no live key or network is required.
-5. Scaffold the `frontend/` Vite React TypeScript pnpm project.
+5. [x] Scaffold the `frontend/` Vite React TypeScript pnpm project.
    - Declare and lock the pnpm version; generate and commit `pnpm-lock.yaml`.
    - Configure development API access through a Vite proxy or documented local
      API URL setting without exposing provider settings.
    - Configure TypeScript strict mode, Tailwind CSS, ESLint, Prettier, Vitest,
      and React Testing Library with documented pnpm scripts.
-6. Implement the chat UI and stream client.
+6. [x] Implement the chat UI and stream client.
    - Keep multi-message state in React memory.
    - Submit the full history to the streaming endpoint using `fetch`.
    - Parse SSE incrementally; update a pending assistant message for tokens.
    - Add send lockout, loading status, Stop via `AbortController`, and clear
      errors for HTTP/SSE failures.
-7. Add frontend tests and polish the user-facing template.
+7. [x] Add frontend tests and polish the user-facing template.
    - Test stream parsing and critical chat-state transitions with mocked fetch.
    - Ensure keyboard/accessibility basics, responsive readable layout, and
      useful empty/loading/error states.
-8. Verify the complete template and documentation.
+8. [x] Verify the complete template and documentation.
    - Run formatter, lint, type checks, and tests in both applications.
    - Build the frontend and verify backend import/startup checks.
    - Manually run the two host processes with a local `.env` and validate a
      streaming multi-turn conversation plus the safe tool path.
 
-## Validation Commands
+## Final Validation Results
 
-Exact scripts are finalized with the scaffolds. Expected checks include:
+The final checks completed successfully:
 
 ```bash
-cd backend && uv sync --all-groups
-cd backend && uv run pytest
-cd backend && uv run ruff check .
-cd backend && uv run ruff format --check .
-cd frontend && corepack enable && pnpm install --frozen-lockfile
-cd frontend && pnpm lint
-cd frontend && pnpm test --run
-cd frontend && pnpm build
+cd backend
+uv run ruff format --check .
+uv run ruff check .
+uv run mypy app
+uv run pytest                 # 42 passed
+
+cd ../frontend
+pnpm install --frozen-lockfile --offline
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm run test --run           # 11 passed
+pnpm build
 ```
 
 ## Review Gates
