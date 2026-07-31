@@ -1,18 +1,23 @@
 # Type Safety
 
-## Scenario: Chat Request and SSE Boundary
+## Scenario: Conversation API and SSE Boundary
 
 ### 1. Scope / Trigger
 
-The backend Pydantic models are runtime authority, while the chat feature keeps
-manually maintained TypeScript counterparts. Network data is untrusted even
-when both sides live in this repository.
+Backend Pydantic models are runtime authority, while TypeScript maintains narrow
+counterparts for conversation and stream data. Network payloads remain untrusted
+even inside this repository; persisted server IDs/status must not be replaced by
+unchecked browser assumptions.
 
 ### 2. Signatures
 
 ```ts
 type ChatRole = 'user' | 'assistant';
-interface ChatRequest { messages: ChatRequestMessage[] }
+type ChatMessageStatus = 'complete' | 'streaming' | 'interrupted';
+interface ConversationDetail extends ConversationSummary {
+  messages: ChatMessage[];
+}
+interface ConversationChatRequest { content: string }
 type ChatStreamEvent =
   | { event: 'token'; data: TokenEventPayload }
   | { event: 'error'; data: ErrorEventPayload }
@@ -21,45 +26,54 @@ type ChatStreamEvent =
 
 ### 3. Contracts
 
-- Keep request and SSE definitions in `features/chat/types.ts`.
-- Any backend schema/event change updates this file and tests in the same
-  change. The browser-only `ChatMessage` may add `id` and `status` but those
-  fields never go over the network.
-- `streamChat.ts` owns runtime validation: unknown event types, malformed
-  frames/JSON/payloads, event data after `done`, and a missing final `done` are
+- Keep feature transport types in `features/chat/types.ts`; `conversations.ts`
+  runtime-validates list/detail/message JSON and `streamChat.ts` runtime-validates
+  SSE frames.
+- Conversation CRUD requests carry `X-Local-Owner-Id`; streaming chat carries
+  body `{content}` and Resume has no body. The browser never serializes a
+  `thread_id`, credentials or full history.
+- Valid response message statuses are exactly `complete`, `streaming`,
+  `interrupted`; unknown roles/statuses are malformed responses.
+- Non-2xx responses accept only safe `{code,message}`; all other bodies map to
+  a generic safe client error.
+- A stream error is terminal by protocol and has no `done`; parser/hook must
+  preserve that safe error rather than reporting false `malformed_stream`.
+- Outside error termination, unknown event type, malformed JSON/payload, event
+  after `done`, remaining partial frame, or missing `done` is
   `ChatClientError('malformed_stream', ...)`.
-- Non-2xx responses accept only the safe `{code,message}` shape; all other
-  bodies map to the generic safe error.
 
 ### 4. Validation & Error Matrix
 
 | Input | Result |
-|---|---|
-| valid `token` with nonempty text | typed token event |
-| valid `{}` `done` | typed done event |
-| bad frame/JSON/unknown event | `malformed_stream` |
-| non-2xx safe JSON | preserve safe `code`/`message` |
-| non-2xx arbitrary body | generic safe error |
+| --- | --- |
+| Valid list/detail/message shape | Typed conversation data |
+| Unknown role/status/missing field | `malformed_response` |
+| Valid token / `{}` done | Typed stream event |
+| Valid safe SSE error | Safe terminal hook error, no required done |
+| Bad SSE JSON/frame/event or absent done after normal stream | `malformed_stream` |
+| Non-2xx safe JSON | Preserve safe code/message |
+| Non-2xx arbitrary body | Generic conversation/stream error |
 
 ### 5. Good / Base / Bad Cases
 
-- Good: parse `unknown` JSON with narrow record guards.
-- Base: use discriminated unions and exhaust event handling.
-- Bad: cast `response.json() as ChatStreamEvent`, use `any`, or assume chunks
-  align with SSE frame boundaries.
+- Good: parse `unknown` with record/array guards before state update.
+- Base: use discriminated unions and exhaustive event handling.
+- Bad: cast `response.json()` / SSE payload to a type, use `any`, or assume
+  readable-stream chunks align with SSE event frames.
 
 ### 6. Tests Required
 
-Test chunk-split frames, escaped message newlines, malformed frames/payloads,
-HTTP safe errors, missing `done`, and events after `done`.
+- Test valid/malformed conversation responses, owner header behavior and generic
+  non-2xx errors.
+- Test chunk-split frames, escaped text, safe SSE error without done, missing
+  done in a normal stream, malformed frames/payloads and events after done.
 
 ### 7. Wrong vs Correct
 
 ```ts
-// Wrong
-return (await response.json()) as ErrorEventPayload;
+// Wrong: accepts arbitrary JSON as persisted conversation state.
+return (await response.json()) as ConversationDetail;
 
-// Correct
-if (isSafeErrorPayload(payload)) return payload;
-return GENERIC_STREAM_ERROR;
+// Correct: narrow unknown data before exposing it to React state.
+return parseJson(response, isConversationDetail);
 ```

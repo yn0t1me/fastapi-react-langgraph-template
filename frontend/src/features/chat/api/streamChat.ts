@@ -1,12 +1,11 @@
 import type {
-  ChatRequest,
   ChatStreamEvent,
   DoneEventPayload,
   ErrorEventPayload,
   TokenEventPayload,
 } from '../types';
 
-const CHAT_STREAM_PATH = '/api/v1/chat/stream';
+const CONVERSATIONS_PATH = '/api/v1/conversations';
 const GENERIC_STREAM_ERROR = {
   code: 'chat_stream_failed',
   message: 'Unable to generate a response right now.',
@@ -172,14 +171,19 @@ async function parseHttpError(response: Response): Promise<ErrorEventPayload> {
   return GENERIC_STREAM_ERROR;
 }
 
-export async function* streamChat(
-  request: ChatRequest,
+async function* streamConversation(
+  path: string,
+  ownerId: string,
+  body: object | undefined,
   signal: AbortSignal,
 ): AsyncGenerator<ChatStreamEvent> {
-  const response = await fetch(CHAT_STREAM_PATH, {
+  const response = await fetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Local-Owner-Id': ownerId,
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal,
   });
 
@@ -195,4 +199,31 @@ export async function* streamChat(
   }
 
   yield* parseSseStream(response.body);
+}
+
+export function streamConversationChat(
+  conversationId: string,
+  ownerId: string,
+  content: string,
+  signal: AbortSignal,
+): AsyncGenerator<ChatStreamEvent> {
+  return streamConversation(
+    `${CONVERSATIONS_PATH}/${conversationId}/chat/stream`,
+    ownerId,
+    { content },
+    signal,
+  );
+}
+
+export function streamConversationResume(
+  conversationId: string,
+  ownerId: string,
+  signal: AbortSignal,
+): AsyncGenerator<ChatStreamEvent> {
+  return streamConversation(
+    `${CONVERSATIONS_PATH}/${conversationId}/resume/stream`,
+    ownerId,
+    undefined,
+    signal,
+  );
 }

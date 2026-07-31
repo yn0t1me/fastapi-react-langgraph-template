@@ -1,21 +1,24 @@
 export type ChatRole = 'user' | 'assistant';
 
-export type ChatMessageStatus = 'complete' | 'streaming';
+export type ChatMessageStatus = 'complete' | 'streaming' | 'interrupted';
 
 export interface ChatMessage {
   id: string;
   role: ChatRole;
   content: string;
   status: ChatMessageStatus;
+  created_at: string;
 }
 
-export interface ChatRequestMessage {
-  role: ChatRole;
-  content: string;
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
 }
 
-export interface ChatRequest {
-  messages: ChatRequestMessage[];
+export interface ConversationDetail extends ConversationSummary {
+  messages: ChatMessage[];
 }
 
 export interface TokenEventPayload {

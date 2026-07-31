@@ -3,8 +3,10 @@
 ## Current Scope
 
 The frontend is a Vite SPA using React, TypeScript strict mode, pnpm, and
-Tailwind CSS. It owns browser-only chat presentation and streaming state. It
-does not own provider settings, credentials, graph code, or server persistence.
+Tailwind CSS. It owns browser presentation, local development owner/selection
+storage, conversation navigation and streaming state; the server remains source
+of truth for messages and persistence. It does not own provider/database
+credentials, graph code, or server-owned checkpoint thread IDs.
 
 ## Guidelines Index
 
@@ -13,7 +15,7 @@ does not own provider settings, credentials, graph code, or server persistence.
 | [Directory Structure](./directory-structure.md) | Feature-first module placement | Active |
 | [Component Guidelines](./component-guidelines.md) | Typed accessible Tailwind components | Active |
 | [Hook Guidelines](./hook-guidelines.md) | Streaming hook behavior and cancellation | Active |
-| [State Management](./state-management.md) | Browser-memory chat state | Active |
+| [State Management](./state-management.md) | Durable conversations and safe browser storage | Active |
 | [Quality Guidelines](./quality-guidelines.md) | Checks and review expectations | Active |
 | [Type Safety](./type-safety.md) | API/SSE types and runtime parsing | Active |
 

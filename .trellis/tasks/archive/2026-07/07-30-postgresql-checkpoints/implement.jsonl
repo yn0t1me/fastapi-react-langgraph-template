@@ -1,0 +1,7 @@
+{"file":".trellis/spec/backend/index.md","reason":"Backend boundaries and required quality checks."}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"Existing API/service/graph layering to extend with persistence."}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"Existing no-database boundary and required persistence transition."}
+{"file":".trellis/spec/backend/error-handling.md","reason":"Safe JSON and SSE error contract that persistence must preserve."}
+{"file":".trellis/spec/frontend/index.md","reason":"Frontend feature scope and quality checks."}
+{"file":".trellis/spec/frontend/state-management.md","reason":"Current browser-memory design being replaced by conversation persistence."}
+{"file":".trellis/tasks/07-30-postgresql-checkpoints/research.md","reason":"Verified dependency and checkpointer lifecycle evidence."}

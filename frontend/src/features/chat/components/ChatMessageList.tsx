@@ -4,11 +4,13 @@ import { ChatMessage } from './ChatMessage';
 interface ChatMessageListProps {
   messages: ChatMessageType[];
   isStreaming: boolean;
+  onResume: () => void;
 }
 
 export function ChatMessageList({
   messages,
   isStreaming,
+  onResume,
 }: ChatMessageListProps) {
   if (messages.length === 0) {
     return (
@@ -27,7 +29,15 @@ export function ChatMessageList({
   return (
     <section aria-label="Chat messages" className="flex flex-1 flex-col gap-5">
       {messages.map((message) => (
-        <ChatMessage key={message.id} message={message} />
+        <ChatMessage
+          key={message.id}
+          message={message}
+          onResume={
+            message === messages.at(-1) && message.status === 'interrupted'
+              ? onResume
+              : undefined
+          }
+        />
       ))}
       <p aria-live="polite" className="sr-only">
         {isStreaming ? 'Assistant is generating a response.' : ''}

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ChatClientError, parseSseStream, streamChat } from './streamChat';
+import {
+  ChatClientError,
+  parseSseStream,
+  streamConversationChat,
+} from './streamChat';
 
 const encoder = new TextEncoder();
 
@@ -47,7 +51,7 @@ describe('parseSseStream', () => {
   });
 });
 
-describe('streamChat', () => {
+describe('streamConversationChat', () => {
   it('surfaces a safe HTTP error envelope', async () => {
     vi.stubGlobal(
       'fetch',
@@ -65,8 +69,10 @@ describe('streamChat', () => {
       ),
     );
 
-    const events = streamChat(
-      { messages: [{ role: 'user', content: 'Hello' }] },
+    const events = streamConversationChat(
+      'conversation-id',
+      'owner-id',
+      'Hello',
       new AbortController().signal,
     );
 

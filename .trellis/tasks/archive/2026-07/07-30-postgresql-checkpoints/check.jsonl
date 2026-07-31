@@ -1,0 +1,6 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Backend static checks, tests, and configuration safety."}
+{"file":".trellis/spec/backend/error-handling.md","reason":"Cross-layer safe-error and SSE termination assertions."}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"Persistence and deletion review boundary."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Frontend test/build quality gate."}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"API/SSE boundary type and runtime validation review."}
+{"file":".trellis/tasks/07-30-postgresql-checkpoints/research.md","reason":"Validate checkpointer compatibility and lifecycle assumptions."}

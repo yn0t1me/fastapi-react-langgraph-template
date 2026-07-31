@@ -9,6 +9,7 @@ from langchain_core.messages import BaseMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
@@ -53,7 +54,11 @@ def create_chat_model(settings: Settings | None = None) -> ChatOpenAI:
     )
 
 
-def build_chat_graph(model: ToolBindableChatModel) -> Runnable[object, object]:
+def build_chat_graph(
+    model: ToolBindableChatModel,
+    *,
+    checkpointer: BaseCheckpointSaver[str] | None = None,
+) -> Runnable[object, object]:
     """Build ``model -> tools? -> model -> END`` around an injected model.
 
     Callers can supply a fake model in tests. Production code obtains a configured
@@ -73,4 +78,4 @@ def build_chat_graph(model: ToolBindableChatModel) -> Runnable[object, object]:
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", tools_condition, {"tools": "tools", END: END})
     graph.add_edge("tools", "model")
-    return cast(Runnable[object, object], graph.compile())
+    return cast(Runnable[object, object], graph.compile(checkpointer=checkpointer))

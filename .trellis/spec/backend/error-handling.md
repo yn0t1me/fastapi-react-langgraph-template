@@ -1,67 +1,70 @@
 # Error Handling
 
-## Scenario: Public HTTP and Streaming Failures
+## Scenario: Owner-Scoped HTTP and Durable Streaming Failures
 
 ### 1. Scope / Trigger
 
-Chat streaming crosses the point where HTTP headers become committed. Clients
-need one safe, stable error shape before and during a stream without provider
-internals, stack traces, or secrets.
+Conversation CRUD and streaming cross validation, owner isolation, committed
+SSE headers, persistence and provider failures. Clients need stable safe errors
+without database details, provider payloads, traces or secrets.
 
 ### 2. Signatures
 
 - `GET /api/v1/health`
-- `POST /api/v1/chat/stream`
-- JSON/SSE error payload: `{"code": string, "message": string}`
+- `POST|GET /api/v1/conversations`
+- `GET|DELETE /api/v1/conversations/{conversation_id}`
+- `POST /api/v1/conversations/{conversation_id}/chat/stream`
+- `POST /api/v1/conversations/{conversation_id}/resume/stream`
+- Safe JSON/SSE error: `{"code": string, "message": string}`
 
 ### 3. Contracts
 
-- Pydantic/FastAPI validation before streaming returns HTTP `422` JSON with
-  `code="validation_error"` and `message="The request is invalid."`.
-- Unknown routes return HTTP `404` JSON with `code="not_found"`.
-- A missing provider configuration during graph creation emits SSE `error`
-  with `code="provider_configuration_error"`.
-- A failure after stream start emits SSE `error` with
-  `code="chat_stream_failed"`; it does not emit `done` afterward.
-- A successful stream emits zero or more `token` events and exactly one final
-  `done` event with `{}`.
+- Invalid request/header before streaming returns safe HTTP `422` JSON. Missing
+  or malformed `X-Local-Owner-Id` must not leak Pydantic/FastAPI detail.
+- Unknown and foreign conversations both return the same safe HTTP `404` JSON.
+- Missing provider configuration after stream start emits SSE `error` with
+  `provider_configuration_error`; any graph/provider persistence failure emits
+  `chat_stream_failed`. Neither gets a trailing `done`.
+- Success emits zero or more `token` events then exactly one `done` with `{}`.
+- On disconnect/cancellation, emit no synthetic error/done. Close the source
+  async generator so its `finally` persists the draft as `interrupted`.
 
 ### 4. Validation & Error Matrix
 
-| Condition | Transport | Public response |
-|---|---|---|
-| Invalid request shape/content | HTTP 422 JSON | `validation_error` |
-| Route absent | HTTP 404 JSON | `not_found` |
-| No API key when graph requested | SSE | `provider_configuration_error` |
-| Provider/graph failure after headers | SSE | `chat_stream_failed` |
-| Browser disconnect/cancellation | no extra frame | cancellation propagates |
+| Condition | Transport | Public result |
+| --- | --- | --- |
+| Invalid body or owner UUID | HTTP 422 JSON | Safe `http_error` envelope |
+| Unknown / foreign conversation | HTTP 404 JSON | Safe `http_error` envelope |
+| No API key at graph construction | SSE | `provider_configuration_error` |
+| Provider/graph failure after headers | SSE | `chat_stream_failed`, no `done` |
+| Browser Stop, refresh, disconnect | No extra frame | Draft persisted `interrupted` |
+| Resume when final message is not interrupted | HTTP 404 JSON | Safe not-found behavior |
 
 ### 5. Good / Base / Bad Cases
 
-- Good: log the original exception server-side and return a fixed client-safe
-  message.
-- Base: translate known configuration failures separately from generic graph
-  failures.
-- Bad: serialize `str(exception)`, validation details, raw provider JSON, or a
-  traceback to JSON/SSE.
+- Good: log original exception server-side, preserve flushed draft text, and
+  send fixed client-safe SSE error.
+- Base: map a foreign conversation to the same not-found response as an absent
+  one, and let the frontend refresh persisted state after a stream ends.
+- Bad: expose `str(exception)`, raw validation detail/provider JSON, or return
+  from the SSE relay on disconnect without closing the nested generator.
 
 ### 6. Tests Required
 
-- Assert invalid input gets the exact safe JSON envelope.
-- Assert SSE encoding, success `done`, and a stream error without trailing
-  `done`.
-- Assert cancelled streams re-raise `asyncio.CancelledError` rather than turn
-  into an error event.
+- Assert malformed/missing owner headers and invalid content receive safe JSON.
+- Assert foreign IDs are indistinguishable from absent IDs.
+- Assert SSE success ends once, an SSE error has no trailing done, and
+  disconnect closes a conversation stream / changes its draft to interrupted.
 
 ### 7. Wrong vs Correct
 
 ```python
-# Wrong
-yield {"error": str(exception)}
+# Wrong: returns without letting the conversation generator finalize its draft.
+if await is_disconnected():
+    return
 
-# Correct
-yield ErrorEventPayload(
-    code="chat_stream_failed",
-    message="Unable to generate a response right now.",
-)
+# Correct: always close async-generator streams in the SSE relay finally block.
+finally:
+    if isinstance(stream, AsyncGenerator):
+        await stream.aclose()
 ```

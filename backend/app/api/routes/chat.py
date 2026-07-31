@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
@@ -44,7 +44,12 @@ async def stream_sse_events(
     stream: AsyncIterator[ChatStreamEvent],
     is_disconnected: DisconnectCheck,
 ) -> AsyncIterator[str]:
-    """Stop before emitting an event once the browser has disconnected."""
+    """Stop before emitting an event once the browser has disconnected.
+
+    Explicitly close async generators on disconnect. Conversation streams use
+    their ``finally`` blocks to persist an unfinished assistant draft as
+    ``interrupted``; returning without ``aclose`` would leave it ``streaming``.
+    """
 
     try:
         async for event in stream:
@@ -54,6 +59,9 @@ async def stream_sse_events(
     except asyncio.CancelledError:
         # The ASGI server owns cancellation; never convert it to an SSE error.
         raise
+    finally:
+        if isinstance(stream, AsyncGenerator):
+            await stream.aclose()
 
 
 @router.post("/chat/stream")

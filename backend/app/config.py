@@ -24,11 +24,20 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     openai_base_url: HttpUrl | None = None
     openai_model: str = "gpt-4.1-mini"
+    postgres_url: SecretStr | None = None
+    checkpoint_postgres_url: SecretStr | None = None
     app_log_level: str = "INFO"
     app_log_file: Path | None = None
     app_log_message_previews: bool = False
 
-    @field_validator("openai_api_key", "openai_base_url", "app_log_file", mode="before")
+    @field_validator(
+        "openai_api_key",
+        "openai_base_url",
+        "postgres_url",
+        "checkpoint_postgres_url",
+        "app_log_file",
+        mode="before",
+    )
     @classmethod
     def empty_optional_values_are_none(cls, value: object) -> object:
         """Treat blank entries in the checked-in environment template as unset."""
