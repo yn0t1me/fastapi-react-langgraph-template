@@ -2,17 +2,19 @@
 
 ## Current Scope
 
-The backend is a Python 3.12 `uv` project providing a versioned FastAPI API
-and a stateless LangGraph chat example. It owns provider credentials, graph
-construction, request validation, safe errors, and server logging. The browser
-must never receive provider credentials or LangGraph implementation details.
+The backend is a Python 3.12 `uv` project providing versioned FastAPI APIs,
+owner-scoped PostgreSQL conversations, and LangGraph durable checkpoints. It
+owns provider credentials, graph construction, request validation, safe errors,
+schema lifecycle and server logging. The browser must never receive provider or
+database credentials, server-owned `thread_id`, or LangGraph implementation
+details.
 
 ## Guidelines Index
 
 | Guide | Description | Status |
 |---|---|---|
 | [Directory Structure](./directory-structure.md) | Application boundaries and module placement | Active |
-| [Database Guidelines](./database-guidelines.md) | Deliberate no-database boundary for v1 | Active |
+| [Database Guidelines](./database-guidelines.md) | PostgreSQL schema, ownership, and checkpoint lifecycle | Active |
 | [Error Handling](./error-handling.md) | JSON and SSE safe-error contract | Active |
 | [Quality Guidelines](./quality-guidelines.md) | Python conventions and checks | Active |
 | [Logging Guidelines](./logging-guidelines.md) | Stdlib logging and secret-safe policy | Active |
@@ -25,6 +27,8 @@ uv run ruff format --check .
 uv run ruff check .
 uv run mypy app
 uv run pytest
+# Requires explicitly bootstrapped Docker PostgreSQL.
+uv run pytest -o addopts="" -m integration
 ```
 
 Read the referenced guideline before modifying its layer. All documentation in

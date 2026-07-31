@@ -12,7 +12,7 @@ unrelated features importing chat internals.
 frontend/src/
   app/                  # composition root and app-level tests
   features/chat/
-    api/                # fetch/SSE transport and parser
+    api/                # owner storage, conversation fetch and SSE parser
     components/         # chat-specific presentation
     hooks/              # chat state and orchestration
     types.ts            # feature-local API and UI types
@@ -28,8 +28,12 @@ frontend/src/
   only after it is genuinely reusable.
 - `app/App.tsx` composes the feature; it does not parse SSE or implement
   request state.
-- API route literals live in the API module, not components. The client always
-  calls relative `/api/...`; Vite owns the local proxy configuration.
+- API route literals and `X-Local-Owner-Id` transport live in the API module,
+  not components. The client always calls relative `/api/...`; Vite owns the
+  local proxy configuration.
+- `api/localOwner.ts` is the only owner-ID localStorage boundary. It stores
+  UUID-shaped `local_owner_id` and active conversation ID only; no messages,
+  Provider settings or credentials belong there.
 - Tests live alongside their source boundary using `*.test.ts` or `*.test.tsx`.
 
 ## Naming
@@ -42,7 +46,7 @@ values/functions use `camelCase`.
 
 ```tsx
 // Wrong: route and stream mechanics inside a button component.
-fetch('/api/v1/chat/stream', { body: JSON.stringify(messages) });
+fetch('/api/v1/conversations/id/chat/stream', { body: JSON.stringify({ content }) });
 
 // Correct: UI calls the feature hook; the API module owns transport.
 const { send } = useChat();
