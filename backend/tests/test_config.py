@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from app.config import Settings
+from app.core.auth import AuthenticationConfigurationError
+from app.main import create_app
 
 
 def test_settings_use_safe_defaults_without_a_local_environment_file(
@@ -122,3 +125,16 @@ def test_settings_parse_authentication_configuration(monkeypatch) -> None:
         "https://admin.example.test",
     )
     assert "a" * 32 not in repr(settings)
+
+
+def test_production_app_rejects_insecure_authentication_configuration() -> None:
+    with pytest.raises(AuthenticationConfigurationError):
+        create_app(
+            Settings(
+                _env_file=None,
+                app_environment="production",
+                auth_jwt_secret="x" * 32,
+                auth_cookie_secure=False,
+                auth_trusted_origins=("https://app.example.test",),
+            )
+        )

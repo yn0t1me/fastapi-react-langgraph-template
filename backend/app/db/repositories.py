@@ -8,32 +8,35 @@ from typing import Protocol, cast
 from uuid import UUID
 
 from sqlalchemy import CursorResult, delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db.models import Conversation, Message, RefreshSession, User
 
 
+class DuplicateEmailError(ValueError):
+    """A database uniqueness race detected while creating a local account."""
+
+
 class ConversationRepository(Protocol):
     """Persistence boundary that never resolves a conversation without an owner."""
 
-    async def create_conversation(self, owner_id: UUID | str) -> Conversation: ...
+    async def create_conversation(self, owner_id: UUID) -> Conversation: ...
 
-    async def list_conversations(
-        self, owner_id: UUID | str
-    ) -> Sequence[Conversation]: ...
+    async def list_conversations(self, owner_id: UUID) -> Sequence[Conversation]: ...
 
     async def get_conversation(
-        self, owner_id: UUID | str, conversation_id: UUID
+        self, owner_id: UUID, conversation_id: UUID
     ) -> Conversation | None: ...
 
     async def delete_conversation(
-        self, owner_id: UUID | str, conversation_id: UUID
+        self, owner_id: UUID, conversation_id: UUID
     ) -> bool: ...
 
     async def add_message(
         self,
-        owner_id: UUID | str,
+        owner_id: UUID,
         conversation_id: UUID,
         *,
         role: str,
@@ -54,13 +57,13 @@ class SqlAlchemyConversationRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def create_conversation(self, owner_id: UUID | str) -> Conversation:
+    async def create_conversation(self, owner_id: UUID) -> Conversation:
         conversation = Conversation(owner_id=owner_id)
         self._session.add(conversation)
         await self._session.flush()
         return conversation
 
-    async def list_conversations(self, owner_id: UUID | str) -> Sequence[Conversation]:
+    async def list_conversations(self, owner_id: UUID) -> Sequence[Conversation]:
         result = await self._session.scalars(
             select(Conversation)
             .where(Conversation.owner_id == owner_id)
@@ -69,7 +72,7 @@ class SqlAlchemyConversationRepository:
         return result.all()
 
     async def get_conversation(
-        self, owner_id: UUID | str, conversation_id: UUID
+        self, owner_id: UUID, conversation_id: UUID
     ) -> Conversation | None:
         statement = (
             select(Conversation)
@@ -82,9 +85,7 @@ class SqlAlchemyConversationRepository:
         result = await self._session.scalars(statement)
         return result.one_or_none()
 
-    async def delete_conversation(
-        self, owner_id: UUID | str, conversation_id: UUID
-    ) -> bool:
+    async def delete_conversation(self, owner_id: UUID, conversation_id: UUID) -> bool:
         result = await self._session.execute(
             delete(Conversation).where(
                 Conversation.owner_id == owner_id,
@@ -96,7 +97,7 @@ class SqlAlchemyConversationRepository:
 
     async def add_message(
         self,
-        owner_id: UUID | str,
+        owner_id: UUID,
         conversation_id: UUID,
         *,
         role: str,
@@ -152,7 +153,7 @@ class AuthenticationRepository(Protocol):
     ) -> RefreshSession: ...
 
     async def get_refresh_session_by_digest(
-        self, token_digest: str
+        self, token_digest: str, *, for_update: bool = False
     ) -> RefreshSession | None: ...
 
     async def list_refresh_sessions(
@@ -162,6 +163,10 @@ class AuthenticationRepository(Protocol):
     async def get_refresh_sessions_in_family(
         self, user_id: UUID, family_id: UUID
     ) -> Sequence[RefreshSession]: ...
+
+    async def revoke_family(
+        self, user_id: UUID, family_id: UUID, *, reason: str, now: datetime
+    ) -> None: ...
 
     async def commit(self) -> None: ...
 
@@ -179,7 +184,11 @@ class SqlAlchemyAuthenticationRepository:
     async def create_user(self, *, email: str, password_hash: str) -> User:
         user = User(email=email, password_hash=password_hash)
         self._session.add(user)
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as exception:
+            await self._session.rollback()
+            raise DuplicateEmailError from exception
         return user
 
     async def get_user_by_email(self, email: str) -> User | None:
@@ -214,11 +223,14 @@ class SqlAlchemyAuthenticationRepository:
         return refresh_session
 
     async def get_refresh_session_by_digest(
-        self, token_digest: str
+        self, token_digest: str, *, for_update: bool = False
     ) -> RefreshSession | None:
-        result = await self._session.scalars(
-            select(RefreshSession).where(RefreshSession.token_digest == token_digest)
+        statement = select(RefreshSession).where(
+            RefreshSession.token_digest == token_digest
         )
+        if for_update:
+            statement = statement.with_for_update()
+        result = await self._session.scalars(statement)
         return result.one_or_none()
 
     async def list_refresh_sessions(self, user_id: UUID) -> Sequence[RefreshSession]:
@@ -239,6 +251,16 @@ class SqlAlchemyAuthenticationRepository:
             )
         )
         return result.all()
+
+    async def revoke_family(
+        self, user_id: UUID, family_id: UUID, *, reason: str, now: datetime
+    ) -> None:
+        sessions = await self.get_refresh_sessions_in_family(user_id, family_id)
+        for refresh_session in sessions:
+            if refresh_session.revoked_at is None:
+                refresh_session.revoked_at = now
+                refresh_session.revocation_reason = reason
+        await self._session.flush()
 
     async def commit(self) -> None:
         await self._session.commit()
