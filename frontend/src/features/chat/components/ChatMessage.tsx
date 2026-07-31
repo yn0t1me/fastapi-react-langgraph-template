@@ -3,9 +3,10 @@ import { cn } from '../../../shared/lib/cn';
 
 interface ChatMessageProps {
   message: ChatMessageType;
+  onResume?: () => void;
 }
 
-export function ChatMessage({ message }: ChatMessageProps) {
+export function ChatMessage({ message, onResume }: ChatMessageProps) {
   const isUser = message.role === 'user';
   const label = isUser ? 'You' : 'Assistant';
   const content =
@@ -28,6 +29,22 @@ export function ChatMessage({ message }: ChatMessageProps) {
           {label}
         </p>
         <p className="whitespace-pre-wrap break-words">{content}</p>
+        {message.status === 'interrupted' ? (
+          <div className="mt-3 flex items-center gap-3">
+            <span className="text-xs font-medium text-amber-700">
+              Interrupted
+            </span>
+            {onResume ? (
+              <button
+                type="button"
+                onClick={onResume}
+                className="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              >
+                Resume
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </article>
   );

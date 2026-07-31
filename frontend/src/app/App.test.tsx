@@ -13,10 +13,16 @@ const stop = vi.fn();
 
 function setChatState(overrides: Partial<ReturnType<typeof useChat>> = {}) {
   mockedUseChat.mockReturnValue({
+    conversations: [],
+    activeConversation: null,
     messages: [],
     status: 'idle',
     error: null,
+    create: vi.fn().mockResolvedValue(undefined),
+    select: vi.fn().mockResolvedValue(undefined),
+    remove: vi.fn().mockResolvedValue(undefined),
     send,
+    resume: vi.fn().mockResolvedValue(undefined),
     stop,
     ...overrides,
   });
@@ -27,27 +33,43 @@ describe('App', () => {
     vi.clearAllMocks();
   });
 
-  it('shows an empty chat state and disables blank messages', () => {
+  it('shows an empty saved-conversation state', () => {
     setChatState();
     render(<App />);
 
     expect(
-      screen.getByRole('heading', { name: 'Start a chat' }),
+      screen.getByRole('heading', { name: 'Create a conversation' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'New' })).toBeEnabled();
   });
 
   it('renders messages and sends text from the composer', () => {
-    setChatState({
+    const activeConversation = {
+      id: 'conversation-1',
+      title: 'Hello',
+      created_at: '2026-07-30T00:00:00Z',
+      updated_at: '2026-07-30T00:00:00Z',
       messages: [
-        { id: 'user-1', role: 'user', content: 'Hello', status: 'complete' },
+        {
+          id: 'user-1',
+          role: 'user' as const,
+          content: 'Hello',
+          status: 'complete' as const,
+          created_at: '2026-07-30T00:00:00Z',
+        },
         {
           id: 'assistant-1',
-          role: 'assistant',
+          role: 'assistant' as const,
           content: 'Hi there',
-          status: 'complete',
+          status: 'complete' as const,
+          created_at: '2026-07-30T00:00:01Z',
         },
       ],
+    };
+    setChatState({
+      activeConversation,
+      conversations: [activeConversation],
+      messages: activeConversation.messages,
     });
     render(<App />);
 
@@ -64,7 +86,17 @@ describe('App', () => {
   });
 
   it('sends on Enter but preserves Shift+Enter as a newline', () => {
-    setChatState();
+    const conversation = {
+      id: 'conversation-1',
+      title: 'Saved',
+      created_at: '',
+      updated_at: '',
+      messages: [],
+    };
+    setChatState({
+      activeConversation: conversation,
+      conversations: [conversation],
+    });
     render(<App />);
     const textarea = screen.getByRole('textbox', { name: 'Message' });
 
@@ -78,7 +110,16 @@ describe('App', () => {
   });
 
   it('shows Stop while streaming and exposes safe errors', () => {
+    const conversation = {
+      id: 'conversation-1',
+      title: 'Saved',
+      created_at: '',
+      updated_at: '',
+      messages: [],
+    };
     setChatState({
+      activeConversation: conversation,
+      conversations: [conversation],
       status: 'streaming',
       error: { code: 'chat_stream_failed', message: 'Unable to continue.' },
     });
@@ -93,5 +134,27 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('requires confirmation before permanently deleting a conversation', () => {
+    const remove = vi.fn().mockResolvedValue(undefined);
+    const conversation = {
+      id: 'conversation-1',
+      title: 'Saved',
+      created_at: '',
+      updated_at: '',
+      messages: [],
+    };
+    setChatState({
+      activeConversation: conversation,
+      conversations: [conversation],
+      remove,
+    });
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(confirmSpy).toHaveBeenCalledOnce();
+    expect(remove).not.toHaveBeenCalled();
   });
 });

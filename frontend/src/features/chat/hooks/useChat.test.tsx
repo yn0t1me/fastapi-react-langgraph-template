@@ -1,17 +1,24 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useChat } from './useChat';
 
 const encoder = new TextEncoder();
+const ownerId = '11111111-1111-4111-8111-111111111111';
+const conversationId = '22222222-2222-4222-8222-222222222222';
 
-function responseFromChunks(chunks: string[]): Response {
+function jsonResponse(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function streamResponse(chunks: string[]): Response {
   return new Response(
     new ReadableStream({
       start(controller) {
-        for (const chunk of chunks) {
-          controller.enqueue(encoder.encode(chunk));
-        }
+        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
         controller.close();
       },
     }),
@@ -19,156 +26,208 @@ function responseFromChunks(chunks: string[]): Response {
   );
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
+function conversation(messages: unknown[] = []) {
+  return {
+    id: conversationId,
+    title: 'Saved conversation',
+    created_at: '2026-07-30T00:00:00Z',
+    updated_at: '2026-07-30T00:00:00Z',
+    messages,
+  };
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.localStorage.setItem('fastapi-langgraph.local_owner_id', ownerId);
 });
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('useChat', () => {
-  it('accumulates tokens, completes on done, and submits ordered history without a pending assistant', async () => {
+  it('restores the selected conversation and sends a single persisted turn with owner header', async () => {
+    window.localStorage.setItem(
+      'fastapi-langgraph.active_conversation_id',
+      conversationId,
+    );
     const fetchMock = vi
       .fn()
+      .mockResolvedValueOnce(jsonResponse([conversation()]))
       .mockResolvedValueOnce(
-        responseFromChunks([
-          'event: token\ndata: {"text":"Hello"}\n\nevent: done\ndata: {}\n\n',
-        ]),
+        jsonResponse(
+          conversation([
+            {
+              id: 'message-1',
+              role: 'user',
+              status: 'complete',
+              content: 'Earlier',
+              created_at: '2026-07-30T00:00:00Z',
+            },
+          ]),
+        ),
       )
       .mockResolvedValueOnce(
-        responseFromChunks([
-          'event: token\ndata: {"text":"Again"}\n\nevent: done\ndata: {}\n\n',
+        streamResponse([
+          'event: token\ndata: {"text":"Answer"}\n\nevent: done\ndata: {}\n\n',
         ]),
+      )
+      .mockResolvedValueOnce(jsonResponse([conversation()]))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          conversation([
+            {
+              id: 'interrupted-1',
+              role: 'assistant',
+              status: 'interrupted',
+              content: 'Saved',
+              created_at: '2026-07-30T00:00:00Z',
+            },
+          ]),
+        ),
       );
     vi.stubGlobal('fetch', fetchMock);
     const { result } = renderHook(() => useChat());
 
-    await act(async () => {
-      await result.current.send('First');
-    });
-    await act(async () => {
-      await result.current.send('Second');
-    });
-
-    expect(
-      result.current.messages.map(({ role, content, status }) => ({
-        role,
-        content,
-        status,
-      })),
-    ).toEqual([
-      { role: 'user', content: 'First', status: 'complete' },
-      { role: 'assistant', content: 'Hello', status: 'complete' },
-      { role: 'user', content: 'Second', status: 'complete' },
-      { role: 'assistant', content: 'Again', status: 'complete' },
-    ]);
-    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
-      messages: [
-        { role: 'user', content: 'First' },
-        { role: 'assistant', content: 'Hello' },
-        { role: 'user', content: 'Second' },
-      ],
-    });
-  });
-
-  it('locks duplicate sends while a stream is active', async () => {
-    let releaseStream: (() => void) | undefined;
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(
-              encoder.encode('event: token\ndata: {"text":"Hi"}\n\n'),
-            );
-            releaseStream = () => {
-              controller.enqueue(encoder.encode('event: done\ndata: {}\n\n'));
-              controller.close();
-            };
-          },
-        }),
-        { status: 200 },
-      ),
+    await waitFor(() =>
+      expect(result.current.activeConversation?.id).toBe(conversationId),
     );
-    vi.stubGlobal('fetch', fetchMock);
-    const { result } = renderHook(() => useChat());
+    await act(async () => result.current.send('New turn'));
 
-    let sendPromise: Promise<void>;
-    act(() => {
-      sendPromise = result.current.send('One');
-    });
-    await waitFor(() => expect(result.current.status).toBe('streaming'));
-    await act(async () => {
-      await result.current.send('Two');
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      releaseStream?.();
-      await sendPromise;
-    });
-    await waitFor(() => expect(result.current.status).toBe('idle'));
+    const request = fetchMock.mock.calls[2]?.[1] as RequestInit;
+    expect(request.headers).toMatchObject({ 'X-Local-Owner-Id': ownerId });
+    expect(JSON.parse(String(request.body))).toEqual({ content: 'New turn' });
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/chat/stream');
   });
 
-  it('stops an active stream without discarding emitted text or showing an error', async () => {
-    let rejectStream: ((reason?: unknown) => void) | undefined;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
+  it('keeps partial text as interrupted after Stop without a visible error', async () => {
+    let failStream: ((reason?: unknown) => void) | undefined;
+    window.localStorage.setItem(
+      'fastapi-langgraph.active_conversation_id',
+      conversationId,
+    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse([conversation()]))
+      .mockResolvedValueOnce(jsonResponse(conversation()))
+      .mockResolvedValueOnce(
         new Response(
           new ReadableStream({
             start(controller) {
               controller.enqueue(
                 encoder.encode('event: token\ndata: {"text":"Saved"}\n\n'),
               );
-              rejectStream = (reason) => controller.error(reason);
+              failStream = (reason) => controller.error(reason);
             },
           }),
           { status: 200 },
         ),
-      ),
-    );
+      )
+      .mockResolvedValueOnce(jsonResponse([conversation()]))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          conversation([
+            {
+              id: 'interrupted-1',
+              role: 'assistant',
+              status: 'interrupted',
+              content: 'Saved',
+              created_at: '2026-07-30T00:00:00Z',
+            },
+          ]),
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
     const { result } = renderHook(() => useChat());
 
-    let sendPromise: Promise<void>;
+    await waitFor(() =>
+      expect(result.current.activeConversation?.id).toBe(conversationId),
+    );
+    let promise: Promise<void>;
     act(() => {
-      sendPromise = result.current.send('Stop me');
+      promise = result.current.send('Stop me');
     });
     await waitFor(() =>
-      expect(result.current.messages[1]?.content).toBe('Saved'),
+      expect(result.current.messages.at(-1)?.content).toBe('Saved'),
     );
     act(() => result.current.stop());
     await act(async () => {
-      rejectStream?.(new DOMException('Aborted', 'AbortError'));
-      await sendPromise;
+      failStream?.(new DOMException('Aborted', 'AbortError'));
+      await promise;
     });
 
-    await waitFor(() => expect(result.current.status).toBe('idle'));
-    expect(result.current.messages[1]).toMatchObject({
+    expect(result.current.messages.at(-1)).toMatchObject({
       content: 'Saved',
-      status: 'complete',
+      status: 'interrupted',
     });
     expect(result.current.error).toBeNull();
   });
 
-  it('exposes safe HTTP errors and does not send whitespace-only input', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({ code: 'validation_error', message: 'Invalid chat.' }),
-        {
-          status: 422,
-          headers: { 'Content-Type': 'application/json' },
-        },
-      ),
+  it('resumes the active interrupted conversation through its dedicated endpoint', async () => {
+    window.localStorage.setItem(
+      'fastapi-langgraph.active_conversation_id',
+      conversationId,
     );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse([conversation()]))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          conversation([
+            {
+              id: 'interrupted-1',
+              role: 'assistant',
+              status: 'interrupted',
+              content: 'Partial',
+              created_at: '2026-07-30T00:00:00Z',
+            },
+          ]),
+        ),
+      )
+      .mockResolvedValueOnce(streamResponse(['event: done\ndata: {}\n\n']))
+      .mockResolvedValueOnce(jsonResponse([conversation()]))
+      .mockResolvedValueOnce(jsonResponse(conversation()));
     vi.stubGlobal('fetch', fetchMock);
     const { result } = renderHook(() => useChat());
 
-    await act(async () => {
-      await result.current.send('   ');
-      await result.current.send('Hello');
-    });
+    await waitFor(() =>
+      expect(result.current.activeConversation?.id).toBe(conversationId),
+    );
+    await act(async () => result.current.resume());
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/resume/stream');
+    expect((fetchMock.mock.calls[2]?.[1] as RequestInit).headers).toMatchObject(
+      {
+        'X-Local-Owner-Id': ownerId,
+      },
+    );
+  });
+
+  it('preserves the server SSE error instead of replacing it as malformed', async () => {
+    window.localStorage.setItem(
+      'fastapi-langgraph.active_conversation_id',
+      conversationId,
+    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse([conversation()]))
+      .mockResolvedValueOnce(jsonResponse(conversation()))
+      .mockResolvedValueOnce(
+        streamResponse([
+          'event: error\ndata: {"code":"chat_stream_failed","message":"Safe failure"}\n\n',
+        ]),
+      )
+      .mockResolvedValueOnce(jsonResponse([conversation()]))
+      .mockResolvedValueOnce(jsonResponse(conversation()));
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useChat());
+
+    await waitFor(() =>
+      expect(result.current.activeConversation?.id).toBe(conversationId),
+    );
+    await act(async () => result.current.send('Fail safely'));
+
     expect(result.current.error).toEqual({
-      code: 'validation_error',
-      message: 'Invalid chat.',
+      code: 'chat_stream_failed',
+      message: 'Safe failure',
     });
   });
 });
