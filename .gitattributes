@@ -7,3 +7,17 @@
 # picking either side (task state lives in task.json, not index.md). See
 # .trellis/spec/cli/backend/directory-structure.md for details.
 .trellis/workspace/*/journal-*.md merge=union
+
+# Keep text files consistent across Windows, WSL, macOS and Linux checkouts.
+# Tooling in this repository (Python, pnpm, Prettier) writes LF by default.
+* text=auto eol=lf
+
+# Never apply line-ending conversion to binary assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
