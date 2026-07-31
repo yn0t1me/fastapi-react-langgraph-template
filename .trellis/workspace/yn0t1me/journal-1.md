@@ -65,3 +65,28 @@ Added Docker-managed PostgreSQL while keeping FastAPI and Vite host-run; introdu
 ### Status
 
 [OK] **Completed**
+
+
+## Session 3: Implement cookie-based authentication
+
+**Date**: 2026-07-31
+**Task**: Implement cookie-based authentication
+**Branch**: `feature/authentication`
+
+### Summary
+
+Implemented and documented the authentication system: Argon2id email/password accounts, JWT access cookies, rotating and replay-protected refresh-session families, CSRF and trusted-Origin defenses, device session management, authenticated PostgreSQL conversation ownership, and the React account experience. Completed backend, integration, and frontend quality checks; manual registration verification passed after configuring the local auth environment.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d4cab8c` | (see git log) |
+| `01431e2` | (see git log) |
+| `7f66817` | (see git log) |
+| `19632f8` | (see git log) |
+| `970fc56` | (see git log) |
+
+### Status
+
+[OK] **Completed**
