@@ -1,51 +1,60 @@
 # Quality Guidelines
 
-> Code quality standards for backend development.
+## Required Patterns
 
----
-
-## Overview
-
-<!--
-Document your project's quality standards here.
-
-Questions to answer:
-- What patterns are forbidden?
-- What linting rules do you enforce?
-- What are your testing requirements?
-- What code review standards apply?
--->
-
-(To be filled by the team)
-
----
+- Target Python 3.12. Use `snake_case` for modules/functions/variables,
+  `PascalCase` for classes/Pydantic models, and `UPPER_SNAKE_CASE` for constants.
+- Public functions and cross-layer interfaces have explicit types; Pydantic
+  schemas are runtime authority at HTTP boundaries.
+- Load `backend/.env` only through `Settings` and mandatory `TEMPLATE_` prefix.
+  `.env`, logs, virtual environments, database dumps/volumes and generated
+  artifacts remain untracked.
+- Keep provider construction lazy/injectable. Keep checkpoints injectable and
+  build `thread_config` only from the owner-scoped stored `Conversation`.
+- Persist a streaming draft before graph output; finalize it in all normal,
+  error, cancellation and generator-close paths.
+- `AsyncPostgresSaver.setup()` is explicit bootstrap only; FastAPI startup must
+  never migrate either application or checkpoint schema.
+- Authentication uses Argon2id hashes, a 15-minute signed access JWT in an
+  HttpOnly cookie, and opaque rotating refresh tokens stored only as digests.
+  Production startup fails if JWT secret/origin/Secure-cookie configuration is
+  unsafe; unsafe authenticated requests require double-submit CSRF.
 
 ## Forbidden Patterns
 
-<!-- Patterns that should never be used and why -->
-
-(To be filled by the team)
-
----
-
-## Required Patterns
-
-<!-- Patterns that must always be used -->
-
-(To be filled by the team)
-
----
+- Do not use unprefixed `OPENAI_*`/`APP_LOG_*`: a system `OPENAI_API_KEY` can
+  override intended project configuration.
+- Do not use a process-global list/dict as session persistence, accept a
+  browser owner ID, take a request-controlled checkpoint thread ID, or expose
+  token/password/digest values to logs/responses.
+- Do not put provider calls, graph wiring, SQL queries, schema setup, tool
+  execution or secret handling in a FastAPI route.
+- Do not expose exception details/tool output through public errors/tokens, or
+  claim Resume exactly continues an aborted provider token response.
 
 ## Testing Requirements
 
-<!-- What level of testing is expected -->
+Run before a backend commit:
 
-(To be filled by the team)
+```bash
+uv run ruff format --check .
+uv run ruff check .
+uv run mypy app
+uv run pytest
+uv run pytest -o addopts="" -m integration
+```
 
----
+New schemas/routes need validation and HTTP-boundary tests; lifecycle changes
+need fake-stream/repository tests. Real PostgreSQL behavior is marker
+`integration`; ordinary tests must not need Docker, a key or a Provider call.
 
 ## Code Review Checklist
 
-<!-- What reviewers should check -->
-
-(To be filled by the team)
+- Is every conversation operation verified-user-scoped and is `thread_id`
+  server-owned?
+- Are access/refresh cookies, CSRF, trusted Origin, rotation and replay-family
+  revocation handled at their documented boundaries?
+- Are migration/checkpointer setup commands explicit and separate?
+- Do terminal SSE behavior and persisted draft status agree on success, error,
+  Stop and disconnect?
+- Are `TEMPLATE_` configuration/secrets absent from browser, source and logs?
