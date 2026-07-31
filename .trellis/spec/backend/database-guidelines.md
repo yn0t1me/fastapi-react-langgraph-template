@@ -16,10 +16,13 @@ schema setup happen implicitly during FastAPI startup.
 - LangGraph schema: `cd backend && uv run python -m app.db.checkpoint_setup`
 - Application URL: `TEMPLATE_POSTGRES_URL=postgresql+asyncpg://...`
 - Checkpoint URL: `TEMPLATE_CHECKPOINT_POSTGRES_URL=postgresql://...`
-- Repository lookup/mutation boundary: `(owner_id: str, conversation_id: UUID)`
+- Repository lookup/mutation boundary: `(owner_id: UUID, conversation_id: UUID)`
 - Saver deletion: `await AsyncPostgresSaver.adelete_thread(str(thread_id))`
 
-`conversations` owns UUID `id`, opaque `owner_id`, server-owned stable UUID
+`users` owns normalized unique email and Argon2id hash. `refresh_sessions` owns
+only opaque-token SHA-256 digests, user/family/parent UUIDs, expiry/rotation/
+revocation metadata and sanitized user-agent text. `conversations` owns UUID
+`id`, user foreign-key `owner_id`, server-owned stable UUID
 `thread_id`, `title`, and timestamps. `messages` owns UUID `id`, its conversation
 foreign key with DB cascade, `user|assistant` role, `complete|streaming|interrupted`
 status, content, and timestamps. Visible message history orders by
@@ -35,8 +38,12 @@ status, content, and timestamps. Visible message history orders by
 - Alembic owns application schema only. `AsyncPostgresSaver.setup()` owns
   checkpoint schema only, and is called only by `app.db.checkpoint_setup`.
   Neither setup runs from FastAPI lifespan/startup code.
-- Every repository read/update/delete takes owner ID and conversation ID
-  together. A supplied conversation ID by itself never grants access.
+- Every conversation repository read/update/delete takes verified user UUID and
+  conversation ID together. A supplied conversation/family ID by itself never
+  grants access.
+- The authentication migration refuses a nonempty old anonymous `conversations`
+  table. Developers explicitly export/reset local data; never claim or guess a
+  local owner UUID for an account.
 - A new conversation gets `New conversation` and a server-generated `thread_id`.
   First user input updates the title to normalized first 60 characters.
 - Persist user input immediately, create an `assistant/streaming` draft before
@@ -53,6 +60,7 @@ status, content, and timestamps. Visible message history orders by
 | Condition | Required result |
 | --- | --- |
 | Missing `TEMPLATE_POSTGRES_URL` for app persistence | Configuration failure; do not silently use memory/global state. |
+| Legacy anonymous conversations when auth migration runs | Fail with explicit reset/export instruction; do not silently delete or claim data. |
 | Missing checkpoint URL for graph work | Raise `CheckpointerConfigurationError`; do not create checkpoint tables automatically. |
 | Migration/checkpoint tables not bootstrapped | Operator-visible database failure; startup must not repair schema. |
 | Owner and conversation do not match | Service/API treats it as not found; never reveal cross-owner existence. |
@@ -70,8 +78,9 @@ status, content, and timestamps. Visible message history orders by
 
 ### 6. Tests Required
 
-- Unit/API tests cover owner-scoped lookup, status transitions, deterministic
-  history, title normalization, bounded draft flush and cancellation.
+- Unit/API tests cover authenticated user-scoped lookup, refresh rotation/replay
+  family revocation, status transitions, deterministic history, title
+  normalization, bounded draft flush and cancellation.
 - Integration tests run against Compose PostgreSQL with
   `uv run pytest -o addopts="" -m integration`; prove checkpoint durability
   across independently opened savers and `adelete_thread` deletion.
@@ -80,12 +89,12 @@ status, content, and timestamps. Visible message history orders by
 ### 7. Wrong vs Correct
 
 ```python
-# Wrong: app startup mutates persistent schema and a client controls graph state.
+# Wrong: client controls graph state or anonymous owner identity.
 await saver.setup()
 config = {"configurable": {"thread_id": request.thread_id}}
 
 # Correct: explicit operator bootstrap and server-owned thread lookup.
 uv run python -m app.db.checkpoint_setup
-conversation = await repository.get_conversation(owner_id, conversation_id)
+conversation = await repository.get_conversation(verified_user_id, conversation_id)
 config = thread_config(conversation.thread_id)
 ```

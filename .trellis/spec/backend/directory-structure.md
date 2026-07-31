@@ -14,7 +14,9 @@ backend/
   app/
     api/                   # routers plus HTTP/SSE serialization
       routes/chat.py       # generic SSE relay and legacy stateless example
-      routes/conversations.py # owner-scoped conversation HTTP boundary
+      routes/auth.py       # cookies, auth and device-session HTTP boundary
+      routes/conversations.py # verified-user conversation HTTP boundary
+    api/dependencies/       # access JWT and CSRF dependencies
     core/                  # shared errors and logging
     db/                    # engine/session, ORM models, repositories, saver lifecycle
       checkpoint_setup.py  # explicit `python -m` LangGraph schema bootstrap
@@ -29,9 +31,11 @@ backend/
 
 ## Contracts
 
-- Routes validate Pydantic input, resolve owner/service dependencies and format
+- Routes validate Pydantic input, resolve auth/service dependencies and format
   HTTP/SSE only. `conversations.py` must not implement database queries or
-  construct client-controlled `thread_id`s.
+  construct client-controlled owner or `thread_id`s.
+- `services/authentication_service.py` owns login, rotation/replay and device
+  family lifecycle; auth schemas expose only safe user/session DTOs.
 - `services/conversation_service.py` owns user/draft/status lifecycle and calls
   repositories plus an injected checkpointed graph factory. It does not depend
   on FastAPI `Request`.

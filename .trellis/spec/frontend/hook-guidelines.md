@@ -26,7 +26,7 @@ interface UseChatResult {
 
 - Hooks start with `use` and own orchestration, not visual markup. Keep the
   active `AbortController` in a ref to prevent stale Stop/duplicate-send state.
-- On mount, initialize local owner ID, list conversations, then restore a valid
+- After authenticated bootstrap, list conversations, then restore a valid
   selected conversation. `create`, `select` and `remove` call API modules, not
   `fetch` directly.
 - `send` trims/rejects blank input and passes only `{content}` for one new turn;
@@ -39,6 +39,8 @@ interface UseChatResult {
   temporary rows.
 - `resume` has no new user text and is only callable when UI has established the
   final message is `interrupted`; it creates a fresh assistant draft.
+- Use AuthProvider's authenticated fetch transport for chat and Account calls so
+  every protected request shares one refresh attempt after access expiry.
 
 ### 4. Validation & Error Matrix
 

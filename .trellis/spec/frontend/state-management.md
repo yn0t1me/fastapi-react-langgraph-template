@@ -4,10 +4,9 @@
 
 ### 1. Scope / Trigger
 
-The browser now renders durable server conversations instead of treating
-in-memory message history as truth. It needs lightweight browser isolation and
-selection restoration without ever storing provider/database credentials or
-mistaking the local owner ID for authentication.
+The browser renders durable server conversations and cookie-authenticated user
+state instead of treating memory/local owner IDs as truth. It must restore
+identity safely without ever storing provider/database credentials or tokens.
 
 ### 2. Signatures
 
@@ -26,19 +25,19 @@ interface UseChatResult {
 }
 ```
 
-Only these UUID-shaped values may enter localStorage:
+Only this UUID-shaped value may enter localStorage:
 
 ```text
-fastapi-langgraph.local_owner_id
 fastapi-langgraph.active_conversation_id
 ```
 
 ### 3. Contracts
 
-- `getLocalOwnerId()` creates/persists a random UUID on first use. It is a
-  development browser-isolation value, not a credential or security claim.
-- All conversation requests include it as `X-Local-Owner-Id`; the backend is
-  source of truth for summaries, messages, roles, statuses and timestamps.
+- AuthProvider owns `loading|authenticated|unauthenticated`, safe user DTO and
+  a single-flight refresh promise. Access/refresh tokens remain HttpOnly cookie
+  values; the readable CSRF cookie is only copied to unsafe request headers.
+- All conversation requests use `credentials: 'include'`; the backend verified
+  access JWT is the source of owner identity, summaries, messages and status.
 - On initialization, load the list and restore active ID only when it still
   belongs to the list. A missing/deleted/foreign saved ID clears active state.
 - `New` creates server state; `select` fetches server history; `remove` first
@@ -54,7 +53,7 @@ fastapi-langgraph.active_conversation_id
 
 | Condition | Hook/UI behavior |
 | --- | --- |
-| Missing/invalid stored owner ID | Generate and persist a new UUID. |
+| Initial `/auth/me` 401 | Attempt one shared refresh, then retry or end session. |
 | Missing/invalid/deleted active ID | Clear active selection after list load. |
 | Active stream | Block New/select/delete/duplicate send; retain Stop. |
 | SSE `error` | Show safe error, stop parsing immediately, then refresh persisted state. |
@@ -63,17 +62,18 @@ fastapi-langgraph.active_conversation_id
 
 ### 5. Good / Base / Bad Cases
 
-- Good: store only owner/selected UUIDs and fetch conversations/messages after
+- Good: store only selected UUID and fetch conversations/messages after
   refresh, selection and stream finalization.
 - Base: use feature-local React state; no global store is needed for this one
   feature.
-- Bad: store messages, model settings, API keys, database URLs, or credentials
-  in localStorage; trust a conversation ID without sending its owner header.
+- Bad: store messages, token values, model settings, API keys, database URLs,
+  or credentials in localStorage; send a browser owner ID or trust a
+  conversation/family ID without the authenticated transport.
 
 ### 6. Tests Required
 
-- Test UUID creation/validation/storage, active restoration/clearing, owner
-  header use, New/select/permanent Delete and server history rendering.
+- Test active UUID validation/storage, auth bootstrap/refresh/session-ended
+  states, CSRF/credentials transport, New/select/permanent Delete and history.
 - Test optimistic stream behavior, Stop, safe error terminal handling, refresh
   reconciliation and last-interrupted-only Resume visibility.
 
@@ -81,8 +81,8 @@ fastapi-langgraph.active_conversation_id
 
 ```ts
 // Wrong: browser history becomes the durable request source.
-streamConversationChat(id, ownerId, allMessages);
+streamConversationChat(id, allMessages);
 
 // Correct: send one new turn; the stored thread supplies prior graph state.
-streamConversationChat(conversationId, ownerId, content, signal);
+streamConversationChat(conversationId, content, signal);
 ```

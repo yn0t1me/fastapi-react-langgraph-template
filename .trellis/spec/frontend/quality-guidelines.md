@@ -11,8 +11,9 @@
   dependency is part of this template baseline.
 - Frontend code never receives or reads model credentials. `VITE_*` values are
   public and may configure only browser-safe values such as API base URLs.
-- `localStorage` may contain only the validated local owner UUID and active
-  conversation UUID. It is development isolation, never authentication.
+- `localStorage` may contain only the validated active conversation UUID.
+  Access/refresh tokens stay in HttpOnly cookies; CSRF is a separate readable,
+  non-identity cookie copied only to unsafe request headers.
 
 ## Forbidden Patterns
 
@@ -24,6 +25,8 @@
   send one `{content}` input because the backend checkpoint owns graph state.
 - Do not surface Resume for a non-final/non-interrupted message or imply exact
   continuation of a provider request that was already aborted.
+- Do not send `X-Local-Owner-Id`, put tokens in storage, or bypass the shared
+  authenticated transport for Account/chat protected requests.
 - Do not use `pnpm test --run`; use `pnpm run test --run`.
 
 ## Testing Requirements
@@ -44,8 +47,8 @@ E2E runner.
 
 ## Code Review Checklist
 
-- Does the change preserve owner header, typed conversation POST/SSE contract
-  and safe errors?
+- Does the change preserve credentials/CSRF transport, typed conversation
+  POST/SSE contract and safe errors?
 - Are streaming/cancellation and duplicate-send state transitions covered?
 - Are provider/database secrets absent from source, storage, `.env` examples,
   and Vite variables?

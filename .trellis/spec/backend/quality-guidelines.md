@@ -15,13 +15,18 @@
   error, cancellation and generator-close paths.
 - `AsyncPostgresSaver.setup()` is explicit bootstrap only; FastAPI startup must
   never migrate either application or checkpoint schema.
+- Authentication uses Argon2id hashes, a 15-minute signed access JWT in an
+  HttpOnly cookie, and opaque rotating refresh tokens stored only as digests.
+  Production startup fails if JWT secret/origin/Secure-cookie configuration is
+  unsafe; unsafe authenticated requests require double-submit CSRF.
 
 ## Forbidden Patterns
 
 - Do not use unprefixed `OPENAI_*`/`APP_LOG_*`: a system `OPENAI_API_KEY` can
   override intended project configuration.
-- Do not use a process-global list/dict as session persistence or take a
-  request-controlled checkpoint thread ID.
+- Do not use a process-global list/dict as session persistence, accept a
+  browser owner ID, take a request-controlled checkpoint thread ID, or expose
+  token/password/digest values to logs/responses.
 - Do not put provider calls, graph wiring, SQL queries, schema setup, tool
   execution or secret handling in a FastAPI route.
 - Do not expose exception details/tool output through public errors/tokens, or
@@ -45,7 +50,10 @@ need fake-stream/repository tests. Real PostgreSQL behavior is marker
 
 ## Code Review Checklist
 
-- Is every conversation operation owner-scoped and is `thread_id` server-owned?
+- Is every conversation operation verified-user-scoped and is `thread_id`
+  server-owned?
+- Are access/refresh cookies, CSRF, trusted Origin, rotation and replay-family
+  revocation handled at their documented boundaries?
 - Are migration/checkpointer setup commands explicit and separate?
 - Do terminal SSE behavior and persisted draft status agree on success, error,
   Stop and disconnect?

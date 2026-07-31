@@ -38,16 +38,31 @@ TEMPLATE_CHECKPOINT_POSTGRES_URL=postgresql://fastapi_langgraph:fastapi_langgrap
 TEMPLATE_APP_LOG_LEVEL=INFO
 TEMPLATE_APP_LOG_FILE=
 TEMPLATE_APP_LOG_MESSAGE_PREVIEWS=false
+
+TEMPLATE_APP_ENVIRONMENT=development
+TEMPLATE_AUTH_JWT_SECRET=replace-with-a-long-random-secret
+TEMPLATE_AUTH_COOKIE_SECURE=false
+TEMPLATE_AUTH_TRUSTED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
 Provider key、数据库 URL 和日志文件都不能提交或传给浏览器。`TEMPLATE_APP_LOG_FILE`
 留空时只写终端；设为相对路径时使用 5 MiB / 3 backups 的轮转文件。
 
+认证 secret 至少 32 字符。`AUTH_TRUSTED_ORIGINS` 是注册、登录和 refresh 的精确
+Origin allowlist；当前浏览器/Vite 地址不在其中会得到安全 `403`。开发 HTTP 明确使用
+`AUTH_COOKIE_SECURE=false`；production 必须设 `APP_ENVIRONMENT=production`、HTTPS
+和 `AUTH_COOKIE_SECURE=true`，否则 `create_app` 拒绝启动。
+
 ## Conversation API
 
-主 API 位于 `/api/v1/conversations`。每个请求都需 `X-Local-Owner-Id: <uuid>`；这个
-local owner ID 是开发隔离，不是认证。会话 ID 不能单独授权读取、写入、Resume 或 Delete：
-缺失/非法 owner 返回安全 `422`，未知或非本 owner 的会话返回统一 `404`。
+认证 API 位于 `/api/v1/auth`：register、login、refresh、logout、me、sessions、撤销
+单设备和 revoke-others。access/refresh token 只在 HttpOnly cookie 中；refresh session
+在 PostgreSQL 中以 digest、family、rotation/revocation metadata 保存。客户端绝不接收
+token、digest 或 password hash。
+
+主会话 API 位于 `/api/v1/conversations`，由 access JWT 的 verified user UUID 授权；
+不再接受 `X-Local-Owner-Id`。会话 ID 不能单独授权读取、写入、Resume 或 Delete：未知
+或非当前用户的会话统一返回安全 `404`。
 
 - `POST /conversations`、`GET /conversations`、`GET /conversations/{id}`、
   `DELETE /conversations/{id}` 提供 CRUD/history；Delete 永久移除应用行和 LangGraph
@@ -57,7 +72,8 @@ local owner ID 是开发隔离，不是认证。会话 ID 不能单独授权读�
 - `POST /conversations/{id}/resume/stream` 仅恢复最后一条 `interrupted` assistant 后的
   latest durable checkpoint，并新建 assistant draft；它不能精确续接已中断的 Provider token。
 
-流沿用 `token`、`error`、`done` SSE 事件。成功以一个 `done` 结束；流中失败只发送安全
+认证后的所有 unsafe 请求（包括会话创建/删除/stream、logout 和设备撤销）必须使用
+双提交 `X-CSRF-Token`；它与可读 CSRF cookie 常量时间匹配。流沿用 `token`、`error`、`done` SSE 事件。成功以一个 `done` 结束；流中失败只发送安全
 `error`，没有 trailing `done`。断连、刷新或取消关闭异步生成器，使草稿状态持久化为
 `interrupted`。
 
