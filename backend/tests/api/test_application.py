@@ -229,6 +229,27 @@ async def test_sse_helper_stops_before_yielding_after_disconnect() -> None:
     assert frames == []
 
 
+async def test_sse_helper_closes_a_stream_after_a_disconnect() -> None:
+    closed = False
+
+    async def closable_stream() -> AsyncIterator[ChatStreamEvent]:
+        nonlocal closed
+        try:
+            yield token_event("must not be sent")
+        finally:
+            closed = True
+
+    async def disconnected() -> bool:
+        return True
+
+    frames = [
+        frame async for frame in stream_sse_events(closable_stream(), disconnected)
+    ]
+
+    assert frames == []
+    assert closed is True
+
+
 async def test_sse_helper_propagates_cancellation_without_an_error_frame() -> None:
     async def cancelled_stream() -> AsyncIterator[ChatStreamEvent]:
         raise asyncio.CancelledError
