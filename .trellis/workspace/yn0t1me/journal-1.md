@@ -38,3 +38,30 @@ Completed the reusable FastAPI, Vite React, and LangGraph streaming template: pr
 ### Status
 
 [OK] **Completed**
+
+
+## Session 2: Add PostgreSQL conversations and durable checkpoints
+
+**Date**: 2026-07-31
+**Task**: Add PostgreSQL conversations and durable checkpoints
+**Branch**: `feature/postgresql-checkpoints`
+
+### Summary
+
+Added Docker-managed PostgreSQL while keeping FastAPI and Vite host-run; introduced owner-scoped durable conversations/messages, explicit Alembic and LangGraph checkpoint setup, checkpoint-backed streaming interruption and Resume, and a local conversation UI. Verified backend lint/type/unit tests, PostgreSQL integration tests, frontend formatting/lint/types/tests/build, then documented the operational and cross-layer contracts.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7a435c3` | (see git log) |
+| `16ffd92` | (see git log) |
+| `9512865` | (see git log) |
+| `98fac54` | (see git log) |
+| `75a910d` | (see git log) |
+| `12beed6` | (see git log) |
+| `948c1df` | (see git log) |
+
+### Status
+
+[OK] **Completed**
