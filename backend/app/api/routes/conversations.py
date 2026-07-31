@@ -6,9 +6,10 @@ from collections.abc import AsyncIterator
 from typing import Annotated, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
+from app.api.dependencies.auth import get_current_user, require_csrf
 from app.api.routes.chat import stream_sse_events
 from app.config import Settings
 from app.db.checkpointer import open_checkpointer
@@ -32,15 +33,6 @@ from app.services.conversation_service import (
 )
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
-
-
-def get_owner_id(owner_id: Annotated[str, Header(alias="X-Local-Owner-Id")]) -> str:
-    try:
-        return str(UUID(owner_id))
-    except ValueError as exception:
-        raise HTTPException(
-            status_code=422, detail="The request is invalid."
-        ) from exception
 
 
 async def get_service(request: Request) -> AsyncIterator[ConversationService]:
@@ -76,7 +68,8 @@ def _not_found() -> HTTPException:
 )
 async def create_conversation(
     _body: ConversationCreateRequest,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[UUID, Depends(get_current_user)],
+    _csrf: Annotated[None, Depends(require_csrf)],
     service: Annotated[ConversationService, Depends(get_service)],
 ) -> object:
     return await service.create(owner_id)
@@ -84,7 +77,7 @@ async def create_conversation(
 
 @router.get("", response_model=list[ConversationResponse])
 async def list_conversations(
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[UUID, Depends(get_current_user)],
     service: Annotated[ConversationService, Depends(get_service)],
 ) -> object:
     return await service.list(owner_id)
@@ -93,7 +86,7 @@ async def list_conversations(
 @router.get("/{conversation_id}", response_model=ConversationDetailResponse)
 async def get_conversation(
     conversation_id: UUID,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[UUID, Depends(get_current_user)],
     service: Annotated[ConversationService, Depends(get_service)],
 ) -> object:
     try:
@@ -105,7 +98,8 @@ async def get_conversation(
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_conversation(
     conversation_id: UUID,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[UUID, Depends(get_current_user)],
+    _csrf: Annotated[None, Depends(require_csrf)],
     service: Annotated[ConversationService, Depends(get_service)],
 ) -> None:
     try:
@@ -119,7 +113,8 @@ async def stream_conversation_chat(
     conversation_id: UUID,
     chat_request: ConversationChatRequest,
     request: Request,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[UUID, Depends(get_current_user)],
+    _csrf: Annotated[None, Depends(require_csrf)],
     service: Annotated[ConversationService, Depends(get_service)],
 ) -> StreamingResponse:
     try:
@@ -138,7 +133,8 @@ async def stream_conversation_chat(
 async def resume_conversation_chat(
     conversation_id: UUID,
     request: Request,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[UUID, Depends(get_current_user)],
+    _csrf: Annotated[None, Depends(require_csrf)],
     service: Annotated[ConversationService, Depends(get_service)],
 ) -> StreamingResponse:
     try:

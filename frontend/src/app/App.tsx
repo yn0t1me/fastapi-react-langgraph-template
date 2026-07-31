@@ -1,7 +1,72 @@
 import { ChatComposer, ChatMessageList } from '../features/chat/components';
 import { useChat } from '../features/chat/hooks/useChat';
+import { useState } from 'react';
+import { AccountView } from '../features/auth/components/AccountView';
+import { AuthForm } from '../features/auth/components/AuthForm';
+import { useAuth } from '../features/auth/useAuth';
 
 export function App() {
+  const auth = useAuth();
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [view, setView] = useState<'chat' | 'account'>('chat');
+  if (auth.status === 'loading') {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
+        Restoring your session...
+      </main>
+    );
+  }
+  if (auth.status === 'unauthenticated') {
+    return (
+      <>
+        <AuthForm
+          mode={authMode}
+          onSubmit={authMode === 'login' ? auth.signIn : auth.signUp}
+          onToggle={() =>
+            setAuthMode((mode) => (mode === 'login' ? 'register' : 'login'))
+          }
+        />
+        {auth.error ? (
+          <p
+            role="alert"
+            className="fixed bottom-4 left-1/2 -translate-x-1/2 rounded bg-red-50 px-4 py-3 text-sm text-red-800"
+          >
+            {auth.error.message}
+          </p>
+        ) : null}
+      </>
+    );
+  }
+  if (view === 'account') {
+    return (
+      <AccountView
+        onBack={() => setView('chat')}
+        authenticatedFetch={auth.authenticatedFetch}
+      />
+    );
+  }
+  return (
+    <ChatApp
+      onAccount={() => setView('account')}
+      onLogout={() => void auth.signOut()}
+      email={auth.user?.email ?? ''}
+      authenticatedFetch={auth.authenticatedFetch}
+    />
+  );
+}
+
+interface ChatAppProps {
+  email: string;
+  onAccount: () => void;
+  onLogout: () => void;
+  authenticatedFetch: typeof fetch;
+}
+function ChatApp({
+  email,
+  onAccount,
+  onLogout,
+  authenticatedFetch,
+}: ChatAppProps) {
   const {
     conversations,
     activeConversation,
@@ -14,7 +79,7 @@ export function App() {
     send,
     resume,
     stop,
-  } = useChat();
+  } = useChat(authenticatedFetch);
   const isStreaming = status === 'streaming';
   const isLoading = status === 'loading';
   const canDelete = activeConversation !== null && !isStreaming && !isLoading;
@@ -71,6 +136,25 @@ export function App() {
               ))}
             </ul>
           )}
+          <div className="mt-6 border-t border-slate-200 pt-4">
+            <p className="truncate text-sm text-slate-600">{email}</p>
+            <div className="mt-2 flex gap-3">
+              <button
+                type="button"
+                onClick={onAccount}
+                className="text-sm underline"
+              >
+                Account
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="text-sm underline"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
         </aside>
         <div className="flex min-w-0 flex-col gap-6">
           <header className="space-y-1">

@@ -2,16 +2,28 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import { App } from './App';
 import { useChat } from '../features/chat/hooks/useChat';
+import { useAuth } from '../features/auth/useAuth';
 
 vi.mock('../features/chat/hooks/useChat', () => ({
   useChat: vi.fn(),
 }));
+vi.mock('../features/auth/useAuth', () => ({ useAuth: vi.fn() }));
 
 const mockedUseChat = vi.mocked(useChat);
+const mockedUseAuth = vi.mocked(useAuth);
 const send = vi.fn<(content: string) => Promise<void>>().mockResolvedValue();
 const stop = vi.fn();
 
 function setChatState(overrides: Partial<ReturnType<typeof useChat>> = {}) {
+  mockedUseAuth.mockReturnValue({
+    status: 'authenticated',
+    user: { id: 'user-1', email: 'person@example.com' },
+    error: null,
+    signIn: vi.fn(),
+    signUp: vi.fn(),
+    signOut: vi.fn(),
+    authenticatedFetch: fetch,
+  });
   mockedUseChat.mockReturnValue({
     conversations: [],
     activeConversation: null,

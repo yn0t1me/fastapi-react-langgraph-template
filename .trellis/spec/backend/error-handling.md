@@ -19,9 +19,11 @@ without database details, provider payloads, traces or secrets.
 
 ### 3. Contracts
 
-- Invalid request/header before streaming returns safe HTTP `422` JSON. Missing
-  or malformed `X-Local-Owner-Id` must not leak Pydantic/FastAPI detail.
+- Invalid request data before streaming returns safe HTTP `422` JSON. Missing
+  or malformed client fields must not leak Pydantic/FastAPI detail.
 - Unknown and foreign conversations both return the same safe HTTP `404` JSON.
+- Missing/invalid access cookie returns safe HTTP `401`. Invalid CSRF token or
+  untrusted registration/login/refresh Origin returns safe HTTP `403`.
 - Missing provider configuration after stream start emits SSE `error` with
   `provider_configuration_error`; any graph/provider persistence failure emits
   `chat_stream_failed`. Neither gets a trailing `done`.
@@ -35,6 +37,8 @@ without database details, provider payloads, traces or secrets.
 | --- | --- | --- |
 | Invalid body or owner UUID | HTTP 422 JSON | Safe `http_error` envelope |
 | Unknown / foreign conversation | HTTP 404 JSON | Safe `http_error` envelope |
+| Missing/invalid access cookie | HTTP 401 JSON | Safe `http_error` envelope |
+| Missing/mismatched CSRF or untrusted Origin | HTTP 403 JSON | Safe `http_error` envelope |
 | No API key at graph construction | SSE | `provider_configuration_error` |
 | Provider/graph failure after headers | SSE | `chat_stream_failed`, no `done` |
 | Browser Stop, refresh, disconnect | No extra frame | Draft persisted `interrupted` |
@@ -51,8 +55,8 @@ without database details, provider payloads, traces or secrets.
 
 ### 6. Tests Required
 
-- Assert malformed/missing owner headers and invalid content receive safe JSON.
-- Assert foreign IDs are indistinguishable from absent IDs.
+- Assert missing/invalid auth cookie, CSRF and Origin failures receive safe JSON.
+- Assert foreign IDs are indistinguishable from absent IDs for verified users.
 - Assert SSE success ends once, an SSE error has no trailing done, and
   disconnect closes a conversation stream / changes its draft to interrupted.
 

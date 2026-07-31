@@ -5,6 +5,7 @@ import type {
   ErrorEventPayload,
 } from '../types';
 import { ChatClientError } from './streamChat';
+import { csrfHeader } from '../../auth/api/auth';
 
 const CONVERSATIONS_PATH = '/api/v1/conversations';
 const GENERIC_API_ERROR: ErrorEventPayload = {
@@ -75,15 +76,18 @@ async function parseError(response: Response): Promise<ErrorEventPayload> {
 }
 
 async function request(
-  ownerId: string,
   path = CONVERSATIONS_PATH,
   options: RequestInit = {},
+  fetcher: typeof fetch = fetch,
 ): Promise<Response> {
-  const response = await fetch(path, {
+  const response = await fetcher(path, {
     ...options,
+    credentials: 'include',
     headers: {
-      'X-Local-Owner-Id': ownerId,
       ...options.headers,
+      ...(options.method === 'POST' || options.method === 'DELETE'
+        ? csrfHeader()
+        : {}),
     },
   });
   if (!response.ok) {
@@ -116,9 +120,9 @@ async function parseJson<T>(
 }
 
 export async function listConversations(
-  ownerId: string,
+  fetcher?: typeof fetch,
 ): Promise<ConversationSummary[]> {
-  const response = await request(ownerId);
+  const response = await request(CONVERSATIONS_PATH, {}, fetcher);
   return parseJson(
     response,
     (value): value is ConversationSummary[] =>
@@ -127,32 +131,41 @@ export async function listConversations(
 }
 
 export async function createConversation(
-  ownerId: string,
+  fetcher?: typeof fetch,
 ): Promise<ConversationSummary> {
-  const response = await request(ownerId, CONVERSATIONS_PATH, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: '{}',
-  });
+  const response = await request(
+    CONVERSATIONS_PATH,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    },
+    fetcher,
+  );
   return parseJson(response, isConversationSummary);
 }
 
 export async function getConversation(
-  ownerId: string,
   conversationId: string,
+  fetcher?: typeof fetch,
 ): Promise<ConversationDetail> {
   const response = await request(
-    ownerId,
     `${CONVERSATIONS_PATH}/${conversationId}`,
+    {},
+    fetcher,
   );
   return parseJson(response, isConversationDetail);
 }
 
 export async function deleteConversation(
-  ownerId: string,
   conversationId: string,
+  fetcher?: typeof fetch,
 ): Promise<void> {
-  await request(ownerId, `${CONVERSATIONS_PATH}/${conversationId}`, {
-    method: 'DELETE',
-  });
+  await request(
+    `${CONVERSATIONS_PATH}/${conversationId}`,
+    {
+      method: 'DELETE',
+    },
+    fetcher,
+  );
 }

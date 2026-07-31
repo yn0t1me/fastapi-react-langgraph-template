@@ -27,8 +27,9 @@ store.
 
 Log event names, request/message counts, duration, stream outcome, and safe
 tool names when needed. Never log API keys, authorization values, `.env`
-contents, full request bodies, complete chat messages, full model output, or
-raw provider responses.
+contents, cookies, JWTs, refresh/CSRF values, password/password hashes, full
+request bodies, complete chat messages, full model output, or raw provider
+responses.
 
 ## Wrong vs Correct
 

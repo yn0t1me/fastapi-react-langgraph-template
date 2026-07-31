@@ -29,9 +29,10 @@ type ChatStreamEvent =
 - Keep feature transport types in `features/chat/types.ts`; `conversations.ts`
   runtime-validates list/detail/message JSON and `streamChat.ts` runtime-validates
   SSE frames.
-- Conversation CRUD requests carry `X-Local-Owner-Id`; streaming chat carries
-  body `{content}` and Resume has no body. The browser never serializes a
-  `thread_id`, credentials or full history.
+- Conversation/auth requests use `credentials: 'include'`; unsafe requests copy
+  only the readable CSRF cookie into `X-CSRF-Token`. Streaming chat carries body
+  `{content}` and Resume has no body. The browser never serializes `thread_id`,
+  owner IDs, access/refresh token values, credentials or full history.
 - Valid response message statuses are exactly `complete`, `streaming`,
   `interrupted`; unknown roles/statuses are malformed responses.
 - Non-2xx responses accept only safe `{code,message}`; all other bodies map to

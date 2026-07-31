@@ -9,12 +9,13 @@ Compose 只管理本地 PostgreSQL，便于实时查看应用日志和热重载�
 
 ```text
 Browser (React + Vite)
-  localStorage: local owner ID + active conversation ID
-  GET/POST/DELETE conversation API + POST SSE stream
+  HttpOnly auth cookies + CSRF cookie
+  localStorage: active conversation ID only
+  auth/device API + conversation API + POST SSE stream
                     |
                     v
 FastAPI
-  owner-scoped route -> service -> SQLAlchemy repository
+  access JWT -> authenticated user -> owner-scoped route/service/repository
                        -> LangGraph + AsyncPostgresSaver
                     |
                     v
@@ -26,9 +27,10 @@ OpenAI-compatible provider
 ```
 
 模型密钥、Provider URL、数据库 URL 和 LangGraph 实现只存在于后端。前端只调用
-相对 `/api/...` 路径；开发时 Vite 将它代理到 FastAPI。浏览器的 local owner ID
-只用于开发环境隔离，**不是认证或授权机制**；未来接入真实用户时，应替换 owner
-ID 的解析边界，而保留 owner-scoped 的服务和仓储接口。
+相对 `/api/...` 路径；开发时 Vite 将它代理到 FastAPI。浏览器不保存 access 或
+refresh token：后端以 HttpOnly cookie 传输短 access JWT 与可旋转 refresh token，
+并从已验证的 JWT user UUID 推导会话所有权。浏览器 localStorage 只保留 active
+conversation ID；真实用户、token family 与 refresh session 均在服务器端。
 
 每个会话都拥有服务端创建的稳定 LangGraph `thread_id`。新消息只发送当前的一轮
 用户输入，而不重发完整历史，避免 checkpoint reducer 重复累积消息。Agent 的图为
@@ -40,6 +42,11 @@ ID 的解析边界，而保留 owner-scoped 的服务和仓储接口。
 已包含：
 
 - FastAPI 健康检查、版本化 `/api/v1` API 和安全 JSON/SSE 错误。
+- 邮箱 + 密码账户注册、登录、退出，以及 Argon2id 密码哈希。
+- 15 分钟 access cookie、14 天 idle / 30 天 absolute refresh session、rotation、
+  replay family 撤销和设备会话管理。
+- HttpOnly/SameSite cookie、双提交 CSRF token、精确可信 Origin 校验，以及生产环境
+  对 JWT secret / Secure cookie 的 fail-closed 配置验证。
 - PostgreSQL 会话与消息持久化；会话列表可 New、切换、刷新恢复和永久 Delete。
 - 流式 assistant 草稿状态：`streaming`、`complete`、`interrupted`；Stop、刷新或
   断连会保留已收到的文本并标记为 `interrupted`。
@@ -50,9 +57,9 @@ ID 的解析边界，而保留 owner-scoped 的服务和仓储接口。
 - 后端 Pytest/HTTPX（默认无数据库）以及单独的 PostgreSQL integration tests；前端
   Vitest/React Testing Library 测试。
 
-尚未包含：真实认证/用户账户、生产部署与 CORS 配置、CI/CD、生产级迁移/备份策略、
-Langfuse/LangSmith 或其他第三方观测、Playwright E2E 测试，以及有写入能力的 Agent
-工具。
+尚未包含：OAuth、邮箱验证、密码重置、MFA、账户资料/密码修改、组织/角色系统、生产
+部署与 CORS 配置、CI/CD、生产级迁移/备份策略、Langfuse/LangSmith 或其他第三方观测、
+Playwright E2E 测试，以及有写入能力的 Agent 工具。
 
 ## 前置条件
 
@@ -97,6 +104,14 @@ TEMPLATE_CHECKPOINT_POSTGRES_URL=postgresql://fastapi_langgraph:fastapi_langgrap
 TEMPLATE_APP_LOG_LEVEL=INFO
 TEMPLATE_APP_LOG_FILE=
 TEMPLATE_APP_LOG_MESSAGE_PREVIEWS=false
+
+# Authentication. Generate a unique secret, at least 32 characters long.
+TEMPLATE_APP_ENVIRONMENT=development
+TEMPLATE_AUTH_JWT_SECRET=replace-with-a-long-random-secret
+# `false` is local HTTP only. Production must explicitly use `true`.
+TEMPLATE_AUTH_COOKIE_SECURE=false
+# Exact browser origins allowed to register, login, and refresh.
+TEMPLATE_AUTH_TRUSTED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
 智谱 GLM 等兼容服务可使用相同变量，例如：
@@ -112,6 +127,19 @@ API Key 只填写原始值，不要加 `Bearer `、`Authorization:`、引号或�
 备份）；日志不应包含 API Key、Authorization、完整请求、完整对话或 Provider 原始响应。
 前端 `frontend/.env` 可选且只允许公开变量，例如
 `VITE_API_BASE_URL=http://127.0.0.1:8000`；绝不能把模型或数据库凭据放进 `VITE_*`。
+
+认证 JWT secret 也只存在于 `backend/.env`。可生成本地 secret：
+
+```bash
+cd backend
+uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+将输出填入 `TEMPLATE_AUTH_JWT_SECRET`。`TEMPLATE_AUTH_TRUSTED_ORIGINS` 必须与浏览器
+地址精确匹配（scheme、host、port 均一致）；若通过 WSL Network 地址访问 Vite，必须将
+该地址也加入逗号分隔的 allowlist。未配置或不匹配会让注册、登录、refresh 安全地返回
+`403`。生产环境使用 HTTPS、`TEMPLATE_APP_ENVIRONMENT=production` 和
+`TEMPLATE_AUTH_COOKIE_SECURE=true`，否则后端拒绝启动。
 
 ## 本地启动
 
@@ -148,7 +176,8 @@ reload 不保证重新读取环境文件。
 
 ### 本地数据库边界
 
-`alembic upgrade head` 只管理应用的 `conversations` / `messages` 表；
+`alembic upgrade head` 管理 `users`、`refresh_sessions`、`conversations` / `messages`
+应用表；
 `python -m app.db.checkpoint_setup` 只管理 LangGraph 的 checkpoint 表。两个命令都
 必须在配置了相应 URL 的情况下运行。普通 API 读取不会需要 Provider Key，但创建流或
 Resume 时需要有效的模型配置。
@@ -163,11 +192,38 @@ docker compose down -v
 该命令会移除 Compose 的 `postgres_data` volume，无法恢复；它不是日常启动、测试或
 迁移步骤的一部分。之后重新 `up`、迁移并初始化 checkpoint 表即可得到空库。
 
-## 会话 API 与 SSE 契约
+## 认证、会话 API 与 SSE 契约
+
+### 认证与设备
+
+认证 API 位于 `/api/v1/auth`。注册、登录和 refresh 需要请求 `Origin` 精确匹配
+`TEMPLATE_AUTH_TRUSTED_ORIGINS`；成功时只返回安全 user DTO，并以 cookie 设置凭据：
+`template_access_token`（HttpOnly、15 分钟、`/api/v1`）、
+`template_refresh_token`（HttpOnly、仅 `/api/v1/auth/refresh`）和可读但不承载身份的
+`template_csrf_token`。前端通过 `credentials: 'include'` 使用它们，绝不把 token
+放入 localStorage。
+
+| 方法 | 路径 | 含义 |
+| --- | --- | --- |
+| `POST` | `/api/v1/auth/register` | 创建账户并登录。 |
+| `POST` | `/api/v1/auth/login` | 创建一个新的设备 refresh family。 |
+| `POST` | `/api/v1/auth/refresh` | 消费并旋转 refresh token；重放撤销整个 family。 |
+| `POST` | `/api/v1/auth/logout` | 撤销当前 family 并清理 cookie。 |
+| `GET` | `/api/v1/auth/me` | 返回当前用户。 |
+| `GET` | `/api/v1/auth/sessions` | 返回当前用户的安全设备会话信息。 |
+| `DELETE` | `/api/v1/auth/sessions/{family_id}` | 撤销一个非当前设备。 |
+| `POST` | `/api/v1/auth/sessions/revoke-others` | 撤销全部其他设备。 |
+
+除登录/注册/refresh 的 Origin 校验外，所有已认证的写操作（含 logout、设备撤销及下述
+会话写操作）必须带 `X-CSRF-Token`，其值与 `template_csrf_token` cookie 一致。access
+过期时前端协调为一个 refresh 请求后重试受保护请求；refresh 失效则回到登录页面。
+
+### 会话
 
 主要 API 是 owner-scoped conversation API。所有请求都需要 UUID 格式的
-`X-Local-Owner-Id` header；缺失或格式错误会得到安全的 HTTP `422`，不存在或不属于
-该 owner 的会话统一得到安全的 `404`。这避免暴露会话是否属于其他本地浏览器。
+`template_access_token` cookie；后端从已验证 JWT 的 user UUID 推导 owner。浏览器不能
+传 owner 或 thread ID；不存在或不属于当前用户的会话统一得到安全的 `404`，不会暴露
+其他用户数据。
 
 | 方法 | 路径 | 含义 |
 | --- | --- | --- |
@@ -251,8 +307,11 @@ pnpm build
   日志，浏览器只显示安全错误。
 - **系统已有 `OPENAI_API_KEY`**：无需删除它。确认 `.env` 使用的是
   `TEMPLATE_OPENAI_API_KEY`，随后完全重启后端。
-- **会话 API 返回 422/404**：确认每次请求都带有效 UUID 的 `X-Local-Owner-Id`；不同
-  浏览器/存储空间的 owner ID 互相不可见。
+- **注册/登录/refresh 返回 403**：确认 `backend/.env` 的
+  `TEMPLATE_AUTH_TRUSTED_ORIGINS` 包含实际浏览器地址，修改后完全重启 Uvicorn。
+- **认证端点返回 401 或 session ended**：确认 JWT secret 已配置，cookie 未被浏览器
+  阻止；本地 HTTP 必须使用 `TEMPLATE_AUTH_COOKIE_SECURE=false`，生产必须使用 HTTPS
+  和 `true`。
 - **消息一直显示 `streaming`**：更新到当前代码并重启后端；SSE relay 会在 Stop、刷新或
   断连时关闭内部生成器，以便将草稿改为 `interrupted`。使用足够长的模型输出测试 Stop。
 - **编辑器显示 `react/jsx-runtime` 不存在**：在 `frontend/` 运行

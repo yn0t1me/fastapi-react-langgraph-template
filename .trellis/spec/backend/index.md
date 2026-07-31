@@ -3,11 +3,11 @@
 ## Current Scope
 
 The backend is a Python 3.12 `uv` project providing versioned FastAPI APIs,
-owner-scoped PostgreSQL conversations, and LangGraph durable checkpoints. It
-owns provider credentials, graph construction, request validation, safe errors,
-schema lifecycle and server logging. The browser must never receive provider or
-database credentials, server-owned `thread_id`, or LangGraph implementation
-details.
+authenticated PostgreSQL conversations, rotating device sessions, and LangGraph
+durable checkpoints. It owns provider/auth credentials, graph construction,
+request validation, safe errors, schema lifecycle and server logging. The
+browser must never receive provider/database credentials, access/refresh token
+values, server-owned `thread_id`, or LangGraph implementation details.
 
 ## Guidelines Index
 

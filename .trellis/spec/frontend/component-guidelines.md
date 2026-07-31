@@ -12,6 +12,9 @@
 - Conversation navigation provides New, current selection, and Delete. Delete
   must call a clear native/custom confirmation stating that messages and
   checkpoints are permanently unrecoverable.
+- Unauthenticated UI provides typed login/registration forms; authenticated
+  navigation exposes safe email, Account and sign-out. Account supports device
+  revocation but never displays token values, IP address or precise location.
 
 ## Durable Streaming UI Contract
 

@@ -4,9 +4,18 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import httpx
 import pytest
+from app.api.dependencies.auth import ACCESS_COOKIE_NAME, CSRF_COOKIE_NAME
+from app.api.routes.auth import (
+    REFRESH_COOKIE_NAME,
+)
+from app.api.routes.auth import (
+    get_service as get_authentication_service,
+)
 from app.api.routes.chat import (
     get_chat_stream_factory,
     serialize_sse_event,
@@ -14,7 +23,8 @@ from app.api.routes.chat import (
 )
 from app.api.routes.conversations import get_service
 from app.config import Settings
-from app.db.models import Conversation
+from app.core.auth import create_access_token
+from app.db.models import Conversation, RefreshSession, User
 from app.main import create_app
 from app.schemas.chat import (
     DoneEventPayload,
@@ -22,6 +32,7 @@ from app.schemas.chat import (
     SseEventType,
     TokenEventPayload,
 )
+from app.services.authentication_service import AuthenticatedSession
 from app.services.chat_service import ChatStreamEvent
 from fastapi import FastAPI, HTTPException, Query
 
@@ -149,28 +160,33 @@ async def test_malformed_chat_request_returns_json_error_before_streaming(
     assert response.headers["content-type"].startswith("application/json")
 
 
-async def test_conversation_routes_reject_a_non_uuid_local_owner_id(
+async def test_conversation_routes_require_an_access_cookie(
     client: httpx.AsyncClient,
 ) -> None:
-    response = await client.get(
-        "/api/v1/conversations", headers={"X-Local-Owner-Id": "not-a-uuid"}
-    )
+    response = await client.get("/api/v1/conversations")
 
-    assert response.status_code == 422
+    assert response.status_code == 401
     assert response.json() == {
         "code": "http_error",
-        "message": "The request is invalid.",
+        "message": "Authentication is required.",
     }
 
 
-async def test_conversation_routes_forward_a_canonical_owner_id(
+async def test_conversation_routes_forward_the_verified_access_subject(
     client: httpx.AsyncClient, app: FastAPI
 ) -> None:
-    owner_id = "a7ea6a31-2872-4e99-aafb-7d0d4f4ee727"
-    recorded: list[str] = []
+    owner_id = UUID("a7ea6a31-2872-4e99-aafb-7d0d4f4ee727")
+    family_id = UUID("35d15d38-ca25-4a76-9bf0-0962d8230d07")
+    settings = Settings(
+        _env_file=None,
+        auth_jwt_secret="x" * 32,
+        auth_trusted_origins=("http://testserver",),
+    )
+    app.state.settings = settings
+    recorded: list[UUID] = []
 
     class FakeConversationService:
-        async def list(self, received_owner_id: str) -> list[Conversation]:
+        async def list(self, received_owner_id: UUID) -> list[Conversation]:
             recorded.append(received_owner_id)
             return []
 
@@ -180,7 +196,12 @@ async def test_conversation_routes_forward_a_canonical_owner_id(
     app.dependency_overrides[get_service] = fake_service
     try:
         response = await client.get(
-            "/api/v1/conversations", headers={"X-Local-Owner-Id": owner_id.upper()}
+            "/api/v1/conversations",
+            cookies={
+                ACCESS_COOKIE_NAME: create_access_token(
+                    user_id=owner_id, family_id=family_id, settings=settings
+                )
+            },
         )
     finally:
         app.dependency_overrides.clear()
@@ -188,6 +209,129 @@ async def test_conversation_routes_forward_a_canonical_owner_id(
     assert response.status_code == 200
     assert response.json() == []
     assert recorded == [owner_id]
+
+
+async def test_conversation_write_requires_a_matching_csrf_token(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    owner_id = UUID("a7ea6a31-2872-4e99-aafb-7d0d4f4ee727")
+    family_id = UUID("35d15d38-ca25-4a76-9bf0-0962d8230d07")
+    settings = Settings(
+        _env_file=None,
+        auth_jwt_secret="x" * 32,
+        auth_trusted_origins=("http://testserver",),
+    )
+    app.state.settings = settings
+
+    response = await client.post(
+        "/api/v1/conversations",
+        json={},
+        cookies={
+            ACCESS_COOKIE_NAME: create_access_token(
+                user_id=owner_id, family_id=family_id, settings=settings
+            ),
+            CSRF_COOKIE_NAME: "csrf-cookie",
+        },
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {"code": "http_error", "message": "Request failed."}
+
+
+async def test_registration_rejects_an_untrusted_origin_before_service_access(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.post(
+        "/api/v1/auth/register",
+        headers={"Origin": "https://untrusted.example"},
+        json={"email": "person@example.test", "password": "long-enough-password"},
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {"code": "http_error", "message": "Request failed."}
+
+
+async def test_registration_sets_http_only_auth_cookies(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    user_id = UUID("a7ea6a31-2872-4e99-aafb-7d0d4f4ee727")
+    family_id = UUID("35d15d38-ca25-4a76-9bf0-0962d8230d07")
+    settings = Settings(
+        _env_file=None,
+        auth_jwt_secret="x" * 32,
+        auth_trusted_origins=("http://testserver",),
+    )
+    app.state.settings = settings
+    user = User(id=user_id, email="person@example.test", password_hash="not-returned")
+    refresh_session = RefreshSession(
+        id=UUID("22222222-2222-4222-8222-222222222222"),
+        user_id=user_id,
+        family_id=family_id,
+        token_digest="x" * 64,
+        parent_id=None,
+        idle_expires_at=datetime.now(UTC) + timedelta(days=14),
+        absolute_expires_at=datetime.now(UTC) + timedelta(days=30),
+    )
+    refresh_session.created_at = datetime.now(UTC)
+
+    class FakeAuthenticationService:
+        async def register(self, **_kwargs: object) -> AuthenticatedSession:
+            return AuthenticatedSession(user, refresh_session, "refresh-secret")
+
+    async def fake_service() -> AsyncIterator[FakeAuthenticationService]:
+        yield FakeAuthenticationService()
+
+    app.dependency_overrides[get_authentication_service] = fake_service
+    try:
+        response = await client.post(
+            "/api/v1/auth/register",
+            headers={"Origin": "http://testserver"},
+            json={"email": "person@example.test", "password": "long-enough-password"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    set_cookies = response.headers.get_list("set-cookie")
+    assert response.status_code == 201
+    assert response.json() == {"id": str(user_id), "email": user.email}
+    assert any(
+        ACCESS_COOKIE_NAME in value and "HttpOnly" in value for value in set_cookies
+    )
+    assert any(
+        REFRESH_COOKIE_NAME in value and "HttpOnly" in value for value in set_cookies
+    )
+    assert any(
+        CSRF_COOKIE_NAME in value and "HttpOnly" not in value for value in set_cookies
+    )
+    assert any(
+        "Path=/api/v1" in value for value in set_cookies if ACCESS_COOKIE_NAME in value
+    )
+    assert any(
+        "Path=/api/v1/auth/refresh" in value
+        for value in set_cookies
+        if REFRESH_COOKIE_NAME in value
+    )
+
+
+async def test_refresh_with_no_cookie_returns_safe_unauthenticated_error(
+    client: httpx.AsyncClient, app: FastAPI
+) -> None:
+    app.state.settings = Settings(
+        _env_file=None,
+        postgres_url="postgresql+asyncpg://unused:unused@127.0.0.1:1/unused",
+        auth_jwt_secret="x" * 32,
+        auth_trusted_origins=("http://testserver",),
+    )
+
+    response = await client.post(
+        "/api/v1/auth/refresh", headers={"Origin": "http://testserver"}
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {
+        "code": "http_error",
+        "message": "Authentication is required.",
+    }
 
 
 async def test_chat_service_error_is_an_sse_error_without_done(

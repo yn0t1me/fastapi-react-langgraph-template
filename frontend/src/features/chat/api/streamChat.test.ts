@@ -71,7 +71,6 @@ describe('streamConversationChat', () => {
 
     const events = streamConversationChat(
       'conversation-id',
-      'owner-id',
       'Hello',
       new AbortController().signal,
     );

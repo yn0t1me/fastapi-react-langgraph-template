@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Annotated, Literal
 
 from pydantic import HttpUrl, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIRECTORY = Path(__file__).resolve().parent.parent
 ENVIRONMENT_FILE = BACKEND_DIRECTORY / ".env"
@@ -29,6 +30,10 @@ class Settings(BaseSettings):
     app_log_level: str = "INFO"
     app_log_file: Path | None = None
     app_log_message_previews: bool = False
+    app_environment: Literal["development", "production"] = "development"
+    auth_jwt_secret: SecretStr | None = None
+    auth_cookie_secure: bool = False
+    auth_trusted_origins: Annotated[tuple[str, ...], NoDecode] = ()
 
     @field_validator(
         "openai_api_key",
@@ -36,6 +41,7 @@ class Settings(BaseSettings):
         "postgres_url",
         "checkpoint_postgres_url",
         "app_log_file",
+        "auth_jwt_secret",
         mode="before",
     )
     @classmethod
@@ -44,6 +50,17 @@ class Settings(BaseSettings):
 
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("auth_trusted_origins", mode="before")
+    @classmethod
+    def split_auth_trusted_origins(cls, value: object) -> object:
+        """Accept a readable comma-separated origin allowlist in ``.env``."""
+
+        if isinstance(value, str):
+            return tuple(
+                origin.strip() for origin in value.split(",") if origin.strip()
+            )
         return value
 
 

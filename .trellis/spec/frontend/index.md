@@ -3,10 +3,10 @@
 ## Current Scope
 
 The frontend is a Vite SPA using React, TypeScript strict mode, pnpm, and
-Tailwind CSS. It owns browser presentation, local development owner/selection
-storage, conversation navigation and streaming state; the server remains source
-of truth for messages and persistence. It does not own provider/database
-credentials, graph code, or server-owned checkpoint thread IDs.
+Tailwind CSS. It owns cookie-authenticated presentation, active-conversation
+selection, navigation and streaming state; the server remains source of truth
+for messages, identity and persistence. It does not own provider/database
+credentials, access/refresh token values, graph code, or server-owned thread IDs.
 
 ## Guidelines Index
 

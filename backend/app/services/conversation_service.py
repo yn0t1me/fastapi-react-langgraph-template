@@ -57,15 +57,15 @@ class ConversationService:
         self._saver = saver
         self._graph_factory = graph_factory
 
-    async def create(self, owner_id: str) -> Conversation:
+    async def create(self, owner_id: UUID) -> Conversation:
         conversation = await self._repository.create_conversation(owner_id)
         await self._repository.commit()
         return conversation
 
-    async def list(self, owner_id: str) -> Sequence[Conversation]:
+    async def list(self, owner_id: UUID) -> Sequence[Conversation]:
         return await self._repository.list_conversations(owner_id)
 
-    async def get(self, owner_id: str, conversation_id: UUID) -> Conversation:
+    async def get(self, owner_id: UUID, conversation_id: UUID) -> Conversation:
         conversation = await self._repository.get_conversation(
             owner_id, conversation_id
         )
@@ -73,7 +73,7 @@ class ConversationService:
             raise ConversationNotFoundError
         return conversation
 
-    async def delete(self, owner_id: str, conversation_id: UUID) -> None:
+    async def delete(self, owner_id: UUID, conversation_id: UUID) -> None:
         conversation = await self.get(owner_id, conversation_id)
         deleted = await self._repository.delete_conversation(owner_id, conversation.id)
         if not deleted:
@@ -82,7 +82,7 @@ class ConversationService:
         await delete_checkpoint_thread(self._saver, conversation.thread_id)
 
     async def stream_new_turn(
-        self, owner_id: str, conversation_id: UUID, content: str
+        self, owner_id: UUID, conversation_id: UUID, content: str
     ) -> AsyncIterator[ChatStreamEvent]:
         conversation = await self.get(owner_id, conversation_id)
         user_message = await self._repository.add_message(
@@ -108,7 +108,7 @@ class ConversationService:
             await draft_stream.aclose()
 
     async def stream_resume(
-        self, owner_id: str, conversation_id: UUID
+        self, owner_id: UUID, conversation_id: UUID
     ) -> AsyncIterator[ChatStreamEvent]:
         conversation = await self.get(owner_id, conversation_id)
         if (

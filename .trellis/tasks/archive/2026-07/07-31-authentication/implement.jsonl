@@ -1,0 +1,7 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend auth boundaries and quality checks."}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Schema migration, ownership and explicit PostgreSQL lifecycle."}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "Safe HTTP/SSE failures to preserve during authentication."}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Frontend feature boundaries and quality checks."}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "Current durable conversation state to migrate from local owner identity."}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "Cookie-auth API and SSE runtime validation boundary."}

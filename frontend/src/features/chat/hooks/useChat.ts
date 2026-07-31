@@ -8,9 +8,8 @@ import {
 } from '../api/conversations';
 import {
   getActiveConversationId,
-  getLocalOwnerId,
   setActiveConversationId,
-} from '../api/localOwner';
+} from '../api/activeConversation';
 import {
   ChatClientError,
   streamConversationChat,
@@ -64,35 +63,32 @@ function toError(caught: unknown): ErrorEventPayload {
   return GENERIC_STREAM_ERROR;
 }
 
-export function useChat(): UseChatResult {
+export function useChat(fetcher: typeof fetch = fetch): UseChatResult {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConversation, setActiveConversation] =
     useState<ConversationDetail | null>(null);
   const [status, setStatus] = useState<ChatStatus>('loading');
   const [error, setError] = useState<ErrorEventPayload | null>(null);
-  const ownerIdRef = useRef<string | null>(null);
   const activeControllerRef = useRef<AbortController | null>(null);
 
-  const loadConversation = useCallback(async (conversationId: string) => {
-    const ownerId = ownerIdRef.current;
-    if (ownerId === null) return;
-    const conversation = await getConversation(ownerId, conversationId);
-    setActiveConversation(conversation);
-    setActiveConversationId(conversation.id);
-  }, []);
+  const loadConversation = useCallback(
+    async (conversationId: string) => {
+      const conversation = await getConversation(conversationId, fetcher);
+      setActiveConversation(conversation);
+      setActiveConversationId(conversation.id);
+    },
+    [fetcher],
+  );
 
   const refreshConversations = useCallback(async () => {
-    const ownerId = ownerIdRef.current;
-    if (ownerId === null) return [];
-    const nextConversations = await listConversations(ownerId);
+    const nextConversations = await listConversations(fetcher);
     setConversations(nextConversations);
     return nextConversations;
-  }, []);
+  }, [fetcher]);
 
   useEffect(() => {
     let active = true;
     const restore = async () => {
-      ownerIdRef.current = getLocalOwnerId();
       try {
         const nextConversations = await refreshConversations();
         const savedConversationId = getActiveConversationId();
@@ -120,12 +116,11 @@ export function useChat(): UseChatResult {
   }, [loadConversation, refreshConversations]);
 
   const create = useCallback(async () => {
-    const ownerId = ownerIdRef.current;
-    if (ownerId === null || status === 'streaming') return;
+    if (status === 'streaming') return;
     setStatus('loading');
     setError(null);
     try {
-      const conversation = await createConversation(ownerId);
+      const conversation = await createConversation(fetcher);
       await refreshConversations();
       await loadConversation(conversation.id);
     } catch (caught: unknown) {
@@ -133,7 +128,7 @@ export function useChat(): UseChatResult {
     } finally {
       setStatus('idle');
     }
-  }, [loadConversation, refreshConversations, status]);
+  }, [fetcher, loadConversation, refreshConversations, status]);
 
   const select = useCallback(
     async (conversationId: string) => {
@@ -154,19 +149,14 @@ export function useChat(): UseChatResult {
   );
 
   const remove = useCallback(async () => {
-    const ownerId = ownerIdRef.current;
     const conversationId = activeConversation?.id;
-    if (
-      ownerId === null ||
-      conversationId === undefined ||
-      status === 'streaming'
-    ) {
+    if (conversationId === undefined || status === 'streaming') {
       return;
     }
     setStatus('loading');
     setError(null);
     try {
-      await deleteConversation(ownerId, conversationId);
+      await deleteConversation(conversationId, fetcher);
       setActiveConversation(null);
       setActiveConversationId(null);
       await refreshConversations();
@@ -175,7 +165,7 @@ export function useChat(): UseChatResult {
     } finally {
       setStatus('idle');
     }
-  }, [activeConversation?.id, refreshConversations, status]);
+  }, [activeConversation?.id, fetcher, refreshConversations, status]);
 
   const runStream = useCallback(
     async (
@@ -262,11 +252,9 @@ export function useChat(): UseChatResult {
   const send = useCallback(
     async (rawContent: string) => {
       const content = rawContent.trim();
-      const ownerId = ownerIdRef.current;
       const conversationId = activeConversation?.id;
       if (
         content.length === 0 ||
-        ownerId === null ||
         conversationId === undefined ||
         status === 'streaming'
       ) {
@@ -274,28 +262,23 @@ export function useChat(): UseChatResult {
       }
       await runStream(
         (signal) =>
-          streamConversationChat(conversationId, ownerId, content, signal),
+          streamConversationChat(conversationId, content, signal, fetcher),
         content,
       );
     },
-    [activeConversation?.id, runStream, status],
+    [activeConversation?.id, fetcher, runStream, status],
   );
 
   const resume = useCallback(async () => {
-    const ownerId = ownerIdRef.current;
     const conversationId = activeConversation?.id;
-    if (
-      ownerId === null ||
-      conversationId === undefined ||
-      status === 'streaming'
-    ) {
+    if (conversationId === undefined || status === 'streaming') {
       return;
     }
     await runStream(
-      (signal) => streamConversationResume(conversationId, ownerId, signal),
+      (signal) => streamConversationResume(conversationId, signal, fetcher),
       null,
     );
-  }, [activeConversation?.id, runStream, status]);
+  }, [activeConversation?.id, fetcher, runStream, status]);
 
   const stop = useCallback(() => activeControllerRef.current?.abort(), []);
 

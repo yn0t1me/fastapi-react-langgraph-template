@@ -4,6 +4,7 @@ import type {
   ErrorEventPayload,
   TokenEventPayload,
 } from '../types';
+import { csrfHeader } from '../../auth/api/auth';
 
 const CONVERSATIONS_PATH = '/api/v1/conversations';
 const GENERIC_STREAM_ERROR = {
@@ -173,15 +174,16 @@ async function parseHttpError(response: Response): Promise<ErrorEventPayload> {
 
 async function* streamConversation(
   path: string,
-  ownerId: string,
   body: object | undefined,
   signal: AbortSignal,
+  fetcher: typeof fetch = fetch,
 ): AsyncGenerator<ChatStreamEvent> {
-  const response = await fetch(path, {
+  const response = await fetcher(path, {
     method: 'POST',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      'X-Local-Owner-Id': ownerId,
+      ...csrfHeader(),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal,
@@ -203,27 +205,27 @@ async function* streamConversation(
 
 export function streamConversationChat(
   conversationId: string,
-  ownerId: string,
   content: string,
   signal: AbortSignal,
+  fetcher?: typeof fetch,
 ): AsyncGenerator<ChatStreamEvent> {
   return streamConversation(
     `${CONVERSATIONS_PATH}/${conversationId}/chat/stream`,
-    ownerId,
     { content },
     signal,
+    fetcher,
   );
 }
 
 export function streamConversationResume(
   conversationId: string,
-  ownerId: string,
   signal: AbortSignal,
+  fetcher?: typeof fetch,
 ): AsyncGenerator<ChatStreamEvent> {
   return streamConversation(
     `${CONVERSATIONS_PATH}/${conversationId}/resume/stream`,
-    ownerId,
     undefined,
     signal,
+    fetcher,
   );
 }
