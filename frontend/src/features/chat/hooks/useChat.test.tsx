@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChat } from './useChat';
 
 const encoder = new TextEncoder();
-const ownerId = '11111111-1111-4111-8111-111111111111';
 const conversationId = '22222222-2222-4222-8222-222222222222';
 
 function jsonResponse(value: unknown, status = 200): Response {
@@ -38,13 +37,16 @@ function conversation(messages: unknown[] = []) {
 
 beforeEach(() => {
   window.localStorage.clear();
-  window.localStorage.setItem('fastapi-langgraph.local_owner_id', ownerId);
+  Object.defineProperty(document, 'cookie', {
+    configurable: true,
+    value: 'template_csrf_token=test-csrf',
+  });
 });
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('useChat', () => {
-  it('restores the selected conversation and sends a single persisted turn with owner header', async () => {
+  it('restores the selected conversation and sends one authenticated persisted turn', async () => {
     window.localStorage.setItem(
       'fastapi-langgraph.active_conversation_id',
       conversationId,
@@ -93,7 +95,8 @@ describe('useChat', () => {
     await act(async () => result.current.send('New turn'));
 
     const request = fetchMock.mock.calls[2]?.[1] as RequestInit;
-    expect(request.headers).toMatchObject({ 'X-Local-Owner-Id': ownerId });
+    expect(request.credentials).toBe('include');
+    expect(request.headers).toMatchObject({ 'X-CSRF-Token': 'test-csrf' });
     expect(JSON.parse(String(request.body))).toEqual({ content: 'New turn' });
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/chat/stream');
   });
@@ -196,7 +199,7 @@ describe('useChat', () => {
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/resume/stream');
     expect((fetchMock.mock.calls[2]?.[1] as RequestInit).headers).toMatchObject(
       {
-        'X-Local-Owner-Id': ownerId,
+        'X-CSRF-Token': 'test-csrf',
       },
     );
   });
