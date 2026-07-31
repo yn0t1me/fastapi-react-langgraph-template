@@ -11,27 +11,29 @@ from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.db.models import Conversation, Message
+from app.db.models import Conversation, Message, RefreshSession, User
 
 
 class ConversationRepository(Protocol):
     """Persistence boundary that never resolves a conversation without an owner."""
 
-    async def create_conversation(self, owner_id: str) -> Conversation: ...
+    async def create_conversation(self, owner_id: UUID | str) -> Conversation: ...
 
-    async def list_conversations(self, owner_id: str) -> Sequence[Conversation]: ...
+    async def list_conversations(
+        self, owner_id: UUID | str
+    ) -> Sequence[Conversation]: ...
 
     async def get_conversation(
-        self, owner_id: str, conversation_id: UUID
+        self, owner_id: UUID | str, conversation_id: UUID
     ) -> Conversation | None: ...
 
     async def delete_conversation(
-        self, owner_id: str, conversation_id: UUID
+        self, owner_id: UUID | str, conversation_id: UUID
     ) -> bool: ...
 
     async def add_message(
         self,
-        owner_id: str,
+        owner_id: UUID | str,
         conversation_id: UUID,
         *,
         role: str,
@@ -52,13 +54,13 @@ class SqlAlchemyConversationRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def create_conversation(self, owner_id: str) -> Conversation:
+    async def create_conversation(self, owner_id: UUID | str) -> Conversation:
         conversation = Conversation(owner_id=owner_id)
         self._session.add(conversation)
         await self._session.flush()
         return conversation
 
-    async def list_conversations(self, owner_id: str) -> Sequence[Conversation]:
+    async def list_conversations(self, owner_id: UUID | str) -> Sequence[Conversation]:
         result = await self._session.scalars(
             select(Conversation)
             .where(Conversation.owner_id == owner_id)
@@ -67,7 +69,7 @@ class SqlAlchemyConversationRepository:
         return result.all()
 
     async def get_conversation(
-        self, owner_id: str, conversation_id: UUID
+        self, owner_id: UUID | str, conversation_id: UUID
     ) -> Conversation | None:
         statement = (
             select(Conversation)
@@ -80,7 +82,9 @@ class SqlAlchemyConversationRepository:
         result = await self._session.scalars(statement)
         return result.one_or_none()
 
-    async def delete_conversation(self, owner_id: str, conversation_id: UUID) -> bool:
+    async def delete_conversation(
+        self, owner_id: UUID | str, conversation_id: UUID
+    ) -> bool:
         result = await self._session.execute(
             delete(Conversation).where(
                 Conversation.owner_id == owner_id,
@@ -92,7 +96,7 @@ class SqlAlchemyConversationRepository:
 
     async def add_message(
         self,
-        owner_id: str,
+        owner_id: UUID | str,
         conversation_id: UUID,
         *,
         role: str,
@@ -121,6 +125,120 @@ class SqlAlchemyConversationRepository:
         message.status = status
         message.conversation.updated_at = datetime.now(UTC)
         await self._session.flush()
+
+    async def commit(self) -> None:
+        await self._session.commit()
+
+
+class AuthenticationRepository(Protocol):
+    """Persistence boundary for local accounts and rotating refresh credentials."""
+
+    async def create_user(self, *, email: str, password_hash: str) -> User: ...
+
+    async def get_user_by_email(self, email: str) -> User | None: ...
+
+    async def get_user(self, user_id: UUID) -> User | None: ...
+
+    async def create_refresh_session(
+        self,
+        *,
+        user_id: UUID,
+        family_id: UUID,
+        token_digest: str,
+        parent_id: UUID | None,
+        user_agent: str | None,
+        idle_expires_at: datetime,
+        absolute_expires_at: datetime,
+    ) -> RefreshSession: ...
+
+    async def get_refresh_session_by_digest(
+        self, token_digest: str
+    ) -> RefreshSession | None: ...
+
+    async def list_refresh_sessions(
+        self, user_id: UUID
+    ) -> Sequence[RefreshSession]: ...
+
+    async def get_refresh_sessions_in_family(
+        self, user_id: UUID, family_id: UUID
+    ) -> Sequence[RefreshSession]: ...
+
+    async def commit(self) -> None: ...
+
+
+class SqlAlchemyAuthenticationRepository:
+    """SQLAlchemy implementation for authentication-owned tables.
+
+    Session rotation and revocation remain service-level transactional operations;
+    this repository exposes only user-scoped rows for that use case.
+    """
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create_user(self, *, email: str, password_hash: str) -> User:
+        user = User(email=email, password_hash=password_hash)
+        self._session.add(user)
+        await self._session.flush()
+        return user
+
+    async def get_user_by_email(self, email: str) -> User | None:
+        result = await self._session.scalars(select(User).where(User.email == email))
+        return result.one_or_none()
+
+    async def get_user(self, user_id: UUID) -> User | None:
+        return await self._session.get(User, user_id)
+
+    async def create_refresh_session(
+        self,
+        *,
+        user_id: UUID,
+        family_id: UUID,
+        token_digest: str,
+        parent_id: UUID | None,
+        user_agent: str | None,
+        idle_expires_at: datetime,
+        absolute_expires_at: datetime,
+    ) -> RefreshSession:
+        refresh_session = RefreshSession(
+            user_id=user_id,
+            family_id=family_id,
+            token_digest=token_digest,
+            parent_id=parent_id,
+            user_agent=user_agent,
+            idle_expires_at=idle_expires_at,
+            absolute_expires_at=absolute_expires_at,
+        )
+        self._session.add(refresh_session)
+        await self._session.flush()
+        return refresh_session
+
+    async def get_refresh_session_by_digest(
+        self, token_digest: str
+    ) -> RefreshSession | None:
+        result = await self._session.scalars(
+            select(RefreshSession).where(RefreshSession.token_digest == token_digest)
+        )
+        return result.one_or_none()
+
+    async def list_refresh_sessions(self, user_id: UUID) -> Sequence[RefreshSession]:
+        result = await self._session.scalars(
+            select(RefreshSession)
+            .where(RefreshSession.user_id == user_id)
+            .order_by(RefreshSession.created_at.desc(), RefreshSession.id.desc())
+        )
+        return result.all()
+
+    async def get_refresh_sessions_in_family(
+        self, user_id: UUID, family_id: UUID
+    ) -> Sequence[RefreshSession]:
+        result = await self._session.scalars(
+            select(RefreshSession).where(
+                RefreshSession.user_id == user_id,
+                RefreshSession.family_id == family_id,
+            )
+        )
+        return result.all()
 
     async def commit(self) -> None:
         await self._session.commit()
