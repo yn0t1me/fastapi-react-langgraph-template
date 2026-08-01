@@ -53,13 +53,14 @@ conversation ID；真实用户、token family 与 refresh session 均在服务�
 - LangGraph PostgreSQL checkpoint 与 Resume。Resume 从最新 durable graph state
   重新执行待处理工作，生成一条新的 assistant 消息；它不是从已中断 Provider HTTP
   token 的精确位置继续。
-- OpenAI-compatible 模型配置、Python 标准库终端日志、可选轮转文件日志。
+- OpenAI-compatible 模型配置、Python 标准库终端日志、可选轮转文件日志，以及可选的
+  Langfuse Cloud conversation execution tracing。
 - 后端 Pytest/HTTPX（默认无数据库）以及单独的 PostgreSQL integration tests；前端
   Vitest/React Testing Library 测试。
 
 尚未包含：OAuth、邮箱验证、密码重置、MFA、账户资料/密码修改、组织/角色系统、生产
-部署与 CORS 配置、CI/CD、生产级迁移/备份策略、Langfuse/LangSmith 或其他第三方观测、
-Playwright E2E 测试，以及有写入能力的 Agent 工具。
+部署与 CORS 配置、CI/CD、生产级迁移/备份策略、LangSmith 或其他第三方观测、Playwright
+E2E 测试，以及有写入能力的 Agent 工具。
 
 ## 前置条件
 
@@ -105,6 +106,17 @@ TEMPLATE_APP_LOG_LEVEL=INFO
 TEMPLATE_APP_LOG_FILE=
 TEMPLATE_APP_LOG_MESSAGE_PREVIEWS=false
 
+# Optional Langfuse Cloud tracing. Keep real values only in backend/.env or a
+# deployment secret manager. Incomplete or failed tracing never stops chat.
+TEMPLATE_LANGFUSE_ENABLED=false
+TEMPLATE_LANGFUSE_PUBLIC_KEY=
+TEMPLATE_LANGFUSE_SECRET_KEY=
+TEMPLATE_LANGFUSE_HOST=
+# Model/tool content is sent only by this explicit development opt-in.
+TEMPLATE_LANGFUSE_CAPTURE_CONTENT=false
+# Backend-only secret for stable HMAC-pseudonymous Langfuse user IDs.
+TEMPLATE_OBSERVABILITY_HMAC_SECRET=
+
 # Authentication. Generate a unique secret, at least 32 characters long.
 TEMPLATE_APP_ENVIRONMENT=development
 TEMPLATE_AUTH_JWT_SECRET=replace-with-a-long-random-secret
@@ -140,6 +152,32 @@ uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
 该地址也加入逗号分隔的 allowlist。未配置或不匹配会让注册、登录、refresh 安全地返回
 `403`。生产环境使用 HTTPS、`TEMPLATE_APP_ENVIRONMENT=production` 和
 `TEMPLATE_AUTH_COOKIE_SECURE=true`，否则后端拒绝启动。
+
+### Langfuse Cloud 执行观测
+
+Langfuse 是可选的诊断遥测，不是会话、消息或 checkpoint 的业务数据来源；PostgreSQL
+仍是恢复与持久化的唯一来源。设置 `TEMPLATE_LANGFUSE_ENABLED=false`（默认）或缺少任一
+Langfuse/HMAC 配置时，应用以 no-op tracing 运行；将该开关改回 `false` 可立即停止导出。
+
+将 Langfuse Cloud public key、secret key 和随机的
+`TEMPLATE_OBSERVABILITY_HMAC_SECRET` 只写进忽略的 `backend/.env` 或部署 secret manager。
+开发时若需要查看模型行为，必须显式同时设置：
+
+```dotenv
+TEMPLATE_LANGFUSE_ENABLED=true
+TEMPLATE_LANGFUSE_CAPTURE_CONTENT=true
+```
+
+这会将模型/工具输入输出发送到配置的 Cloud 项目。生产可启用 tracing，但即使误设 capture
+为 `true`，后端也强制脱敏 callback payload；安全 trace 仍包含 HMAC 伪匿名 user ID、
+服务器 `thread_id` session、`conversation_id`、`chat`/`resume`、模型、环境和 correlation
+ID。绝不发送 email、原始 user UUID、Cookie/JWT/CSRF、密码、provider key、request headers
+或 raw provider response。
+
+仅已认证 conversation 的 `chat/stream` 和 `resume/stream` 被观测，trace 包含 LangGraph
+节点、model generation 和 tool observation。旧的无状态 `/api/v1/chat/stream` 不被观测。
+Langfuse 初始化、callback、导出和 flush 失败仅记录安全本地诊断，绝不改变 SSE、草稿、
+取消或 Resume 行为。
 
 ## 本地启动
 

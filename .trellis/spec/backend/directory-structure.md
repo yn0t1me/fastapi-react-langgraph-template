@@ -17,7 +17,7 @@ backend/
       routes/auth.py       # cookies, auth and device-session HTTP boundary
       routes/conversations.py # verified-user conversation HTTP boundary
     api/dependencies/       # access JWT and CSRF dependencies
-    core/                  # shared errors and logging
+    core/                  # shared errors, logging and optional observability
     db/                    # engine/session, ORM models, repositories, saver lifecycle
       checkpoint_setup.py  # explicit `python -m` LangGraph schema bootstrap
     graphs/                # LangGraph construction and model adapter
@@ -39,6 +39,10 @@ backend/
 - `services/conversation_service.py` owns user/draft/status lifecycle and calls
   repositories plus an injected checkpointed graph factory. It does not depend
   on FastAPI `Request`.
+- `core/observability.py` owns optional Langfuse setup, HMAC user
+  pseudonymization, root-trace lifecycle and exporter failure isolation.
+  `main.py` creates it once as app state; `conversations.py` injects it into
+  `ConversationService`. Routes do not construct callbacks or write trace data.
 - `db/repositories.py` owns owner-scoped persistence queries; `db/checkpointer.py`
   owns saver context/thread configuration; `db/checkpoint_setup.py` is the sole
   command path that calls `AsyncPostgresSaver.setup()`.
@@ -55,11 +59,15 @@ backend/
   and route tests in the same change.
 - Bad: call `ChatOpenAI`, `saver.setup()`, SQLAlchemy queries, or raw provider
   exception formatting directly inside a route.
+- Bad: create a Langfuse client per token, pass browser identity/credentials to
+  tracing, or replace the checkpoint `thread_config` when adding callbacks.
 
 ## Tests Required
 
 - Unit-test repositories/services with fakes for lifecycle and ownership.
 - API-boundary-test headers, safe not-found, SSE framing and disconnect closure.
+- Test observability with fakes: callback config must preserve the stored
+  `thread_id` and recursion limit, while no unit test contacts Langfuse Cloud.
 - Keep ordinary tests free of live Provider/database requirements; put real DB
   behavior under `tests/integration/` and marker `integration`.
 
