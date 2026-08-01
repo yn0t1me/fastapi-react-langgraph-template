@@ -3,7 +3,7 @@
   "name": "langgraph-observability",
   "title": "LangGraph execution observability",
   "description": "",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": "backend",
   "package": null,
