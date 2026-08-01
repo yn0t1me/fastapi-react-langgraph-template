@@ -15,6 +15,9 @@
   error, cancellation and generator-close paths.
 - `AsyncPostgresSaver.setup()` is explicit bootstrap only; FastAPI startup must
   never migrate either application or checkpoint schema.
+- Langfuse is optional best-effort observability: production always redacts
+  callback content; development content capture is explicit; a deployment HMAC
+  pseudonymizes the user dimension; SDK/export failure cannot affect streams.
 - Authentication uses Argon2id hashes, a 15-minute signed access JWT in an
   HttpOnly cookie, and opaque rotating refresh tokens stored only as digests.
   Production startup fails if JWT secret/origin/Secure-cookie configuration is
@@ -31,6 +34,9 @@
   execution or secret handling in a FastAPI route.
 - Do not expose exception details/tool output through public errors/tokens, or
   claim Resume exactly continues an aborted provider token response.
+- Do not replace checkpoint `thread_config` or `recursion_limit` when merging
+  observability callbacks, trace the legacy stateless stream, or send email/raw
+  UUID/authentication values to Langfuse.
 
 ## Testing Requirements
 
@@ -58,3 +64,6 @@ need fake-stream/repository tests. Real PostgreSQL behavior is marker
 - Do terminal SSE behavior and persisted draft status agree on success, error,
   Stop and disconnect?
 - Are `TEMPLATE_` configuration/secrets absent from browser, source and logs?
+- Does every durable trace keep HMAC user/session/correlation boundaries and
+  preserve chat/Resume success, error, Stop and disconnect semantics when the
+  exporter is disabled or failing?

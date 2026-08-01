@@ -18,6 +18,12 @@ def test_settings_use_safe_defaults_without_a_local_environment_file(
         "TEMPLATE_APP_LOG_LEVEL",
         "TEMPLATE_APP_LOG_FILE",
         "TEMPLATE_APP_LOG_MESSAGE_PREVIEWS",
+        "TEMPLATE_LANGFUSE_ENABLED",
+        "TEMPLATE_LANGFUSE_PUBLIC_KEY",
+        "TEMPLATE_LANGFUSE_SECRET_KEY",
+        "TEMPLATE_LANGFUSE_HOST",
+        "TEMPLATE_LANGFUSE_CAPTURE_CONTENT",
+        "TEMPLATE_OBSERVABILITY_HMAC_SECRET",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -33,6 +39,13 @@ def test_settings_use_safe_defaults_without_a_local_environment_file(
     assert settings.auth_jwt_secret is None
     assert settings.auth_cookie_secure is False
     assert settings.auth_trusted_origins == ()
+    assert settings.langfuse_enabled is False
+    assert settings.langfuse_public_key is None
+    assert settings.langfuse_secret_key is None
+    assert settings.langfuse_host is None
+    assert settings.langfuse_capture_content is False
+    assert settings.langfuse_capture_content_enabled is False
+    assert settings.observability_hmac_secret is None
 
 
 def test_settings_treat_blank_optional_environment_values_as_unset(
@@ -41,12 +54,20 @@ def test_settings_treat_blank_optional_environment_values_as_unset(
     monkeypatch.setenv("TEMPLATE_OPENAI_API_KEY", "")
     monkeypatch.setenv("TEMPLATE_OPENAI_BASE_URL", "")
     monkeypatch.setenv("TEMPLATE_APP_LOG_FILE", "")
+    monkeypatch.setenv("TEMPLATE_LANGFUSE_PUBLIC_KEY", "")
+    monkeypatch.setenv("TEMPLATE_LANGFUSE_SECRET_KEY", "")
+    monkeypatch.setenv("TEMPLATE_LANGFUSE_HOST", "")
+    monkeypatch.setenv("TEMPLATE_OBSERVABILITY_HMAC_SECRET", "")
 
     settings = Settings(_env_file=None)
 
     assert settings.openai_api_key is None
     assert settings.openai_base_url is None
     assert settings.app_log_file is None
+    assert settings.langfuse_public_key is None
+    assert settings.langfuse_secret_key is None
+    assert settings.langfuse_host is None
+    assert settings.observability_hmac_secret is None
 
 
 def test_settings_read_values_from_an_environment_file(tmp_path: Path) -> None:
@@ -125,6 +146,39 @@ def test_settings_parse_authentication_configuration(monkeypatch) -> None:
         "https://admin.example.test",
     )
     assert "a" * 32 not in repr(settings)
+
+
+def test_langfuse_content_capture_requires_explicit_development_opt_in() -> None:
+    development_settings = Settings(
+        _env_file=None,
+        langfuse_enabled=True,
+        langfuse_capture_content=True,
+    )
+    production_settings = Settings(
+        _env_file=None,
+        app_environment="production",
+        langfuse_enabled=True,
+        langfuse_capture_content=True,
+    )
+
+    assert development_settings.langfuse_capture_content_enabled is True
+    assert production_settings.langfuse_capture_content_enabled is False
+
+
+def test_langfuse_settings_keep_cloud_credentials_out_of_repr(monkeypatch) -> None:
+    monkeypatch.setenv("TEMPLATE_LANGFUSE_ENABLED", "true")
+    monkeypatch.setenv("TEMPLATE_LANGFUSE_PUBLIC_KEY", "pk-test-secret")
+    monkeypatch.setenv("TEMPLATE_LANGFUSE_SECRET_KEY", "sk-test-secret")
+    monkeypatch.setenv("TEMPLATE_OBSERVABILITY_HMAC_SECRET", "hmac-test-secret")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.langfuse_public_key is not None
+    assert settings.langfuse_secret_key is not None
+    assert settings.observability_hmac_secret is not None
+    assert "pk-test-secret" not in repr(settings)
+    assert "sk-test-secret" not in repr(settings)
+    assert "hmac-test-secret" not in repr(settings)
 
 
 def test_production_app_rejects_insecure_authentication_configuration() -> None:

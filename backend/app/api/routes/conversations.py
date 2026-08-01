@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from app.api.dependencies.auth import get_current_user, require_csrf
 from app.api.routes.chat import stream_sse_events
 from app.config import Settings
+from app.core.observability import Observability
 from app.db.checkpointer import open_checkpointer
 from app.db.repositories import SqlAlchemyConversationRepository
 from app.db.session import create_database_engine, create_session_factory
@@ -37,6 +38,7 @@ router = APIRouter(prefix="/conversations", tags=["conversations"])
 
 async def get_service(request: Request) -> AsyncIterator[ConversationService]:
     settings: Settings = request.app.state.settings
+    observability: Observability = request.app.state.observability
     engine = create_database_engine(settings)
     session_factory = create_session_factory(engine)
     try:
@@ -52,6 +54,7 @@ async def get_service(request: Request) -> AsyncIterator[ConversationService]:
                         checkpointer=active_saver,
                     ),
                 ),
+                observability,
             )
     finally:
         await engine.dispose()

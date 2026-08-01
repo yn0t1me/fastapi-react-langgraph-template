@@ -90,3 +90,27 @@ Implemented and documented the authentication system: Argon2id email/password ac
 ### Status
 
 [OK] **Completed**
+
+
+## Session 4: Add Langfuse conversation observability
+
+**Date**: 2026-08-01
+**Task**: Add Langfuse conversation observability
+**Branch**: `feature/langgraph-observability`
+
+### Summary
+
+Planned, implemented, verified, and documented optional Langfuse Cloud tracing for authenticated durable conversation chat and Resume. Added HMAC-pseudonymous user correlation, production content redaction, best-effort export isolation, and manual Cloud verification.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e762966` | (see git log) |
+| `a7725f0` | (see git log) |
+| `8a98964` | (see git log) |
+| `42ccff9` | (see git log) |
+
+### Status
+
+[OK] **Completed**

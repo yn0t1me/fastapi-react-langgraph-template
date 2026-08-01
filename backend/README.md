@@ -39,6 +39,15 @@ TEMPLATE_APP_LOG_LEVEL=INFO
 TEMPLATE_APP_LOG_FILE=
 TEMPLATE_APP_LOG_MESSAGE_PREVIEWS=false
 
+# Optional Langfuse Cloud tracing. Store real values only in ignored .env or a
+# deployment secret manager; incomplete or unreachable tracing is a no-op.
+TEMPLATE_LANGFUSE_ENABLED=false
+TEMPLATE_LANGFUSE_PUBLIC_KEY=
+TEMPLATE_LANGFUSE_SECRET_KEY=
+TEMPLATE_LANGFUSE_HOST=
+TEMPLATE_LANGFUSE_CAPTURE_CONTENT=false
+TEMPLATE_OBSERVABILITY_HMAC_SECRET=
+
 TEMPLATE_APP_ENVIRONMENT=development
 TEMPLATE_AUTH_JWT_SECRET=replace-with-a-long-random-secret
 TEMPLATE_AUTH_COOKIE_SECURE=false
@@ -52,6 +61,34 @@ Provider key、数据库 URL 和日志文件都不能提交或传给浏览器。
 Origin allowlist；当前浏览器/Vite 地址不在其中会得到安全 `403`。开发 HTTP 明确使用
 `AUTH_COOKIE_SECURE=false`；production 必须设 `APP_ENVIRONMENT=production`、HTTPS
 和 `AUTH_COOKIE_SECURE=true`，否则 `create_app` 拒绝启动。
+
+## Langfuse Cloud Observability
+
+Langfuse is optional best-effort diagnostics for authenticated durable
+conversation Chat and Resume only. PostgreSQL conversation/message rows and
+LangGraph checkpoints remain the recovery source of truth; the legacy stateless
+`/api/v1/chat/stream` example is not instrumented.
+
+Enable export with `TEMPLATE_LANGFUSE_ENABLED=true` plus Cloud public/secret
+keys and `TEMPLATE_OBSERVABILITY_HMAC_SECRET`, all backend-only secrets. The
+HMAC secret generates a stable pseudonymous user ID; traces use server-owned
+`thread_id` as session and include safe conversation/execution/model/environment
+and correlation metadata. Email and raw internal user UUID never leave backend.
+
+Development content capture requires explicit opt-in:
+
+```dotenv
+TEMPLATE_APP_ENVIRONMENT=development
+TEMPLATE_LANGFUSE_ENABLED=true
+TEMPLATE_LANGFUSE_CAPTURE_CONTENT=true
+```
+
+This sends model/tool inputs and outputs to the Cloud project. Production always
+redacts callback payloads, even if capture is requested. Neither mode sends
+cookies, JWTs, CSRF tokens, passwords, provider keys, request headers or raw
+provider responses. Disable export with `TEMPLATE_LANGFUSE_ENABLED=false`;
+disabled, incomplete or failed tracing cannot change SSE, persistence,
+cancellation or safe errors.
 
 ## Conversation API
 
