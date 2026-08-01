@@ -6,10 +6,11 @@ import hashlib
 import hmac
 import logging
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from langfuse import Langfuse
+from langfuse import Langfuse, propagate_attributes
 from langfuse.langchain import CallbackHandler
 
 from app.config import Settings
@@ -18,6 +19,87 @@ LOGGER = logging.getLogger("app.observability")
 MASKED_TRACE_CONTENT = "<redacted>"
 
 type LangfuseMask = Callable[..., Any]
+type LangfuseContextManager = AbstractContextManager[Any]
+
+
+class ExecutionObservation:
+    """One best-effort root observation for a durable conversation execution."""
+
+    def __init__(
+        self,
+        *,
+        client: Langfuse | None,
+        callback: CallbackHandler | None,
+        correlation_id: str,
+        name: str,
+        user_id: str | None,
+        session_id: str,
+        metadata: dict[str, str],
+        tags: list[str],
+    ) -> None:
+        self.correlation_id = correlation_id
+        self._callback = callback
+        self._span: Any | None = None
+        self._span_scope: LangfuseContextManager | None = None
+        self._attributes_scope: LangfuseContextManager | None = None
+        if client is not None:
+            try:
+                self._attributes_scope = propagate_attributes(
+                    user_id=user_id,
+                    session_id=session_id,
+                    metadata=metadata,
+                    tags=tags,
+                    trace_name=name,
+                )
+                self._attributes_scope.__enter__()
+                self._span_scope = client.start_as_current_span(name=name)
+                self._span = self._span_scope.__enter__()
+                self._span.update_trace(
+                    user_id=user_id,
+                    session_id=session_id,
+                    metadata=metadata,
+                    tags=tags,
+                )
+            except Exception:
+                LOGGER.warning("langfuse_execution_unavailable")
+                self._close_scopes()
+
+    @property
+    def callbacks(self) -> list[CallbackHandler]:
+        """Return the active LangChain callback, if initialization succeeded."""
+
+        return [self._callback] if self._callback is not None else []
+
+    def complete(
+        self, *, outcome: str, duration_ms: int, token_count: int, event_count: int
+    ) -> None:
+        """End this observation with safe lifecycle counters only."""
+
+        try:
+            if self._span is not None:
+                self._span.update(
+                    metadata={
+                        "outcome": outcome,
+                        "duration_ms": duration_ms,
+                        "token_count": token_count,
+                        "event_count": event_count,
+                    }
+                )
+        except Exception:
+            LOGGER.warning("langfuse_execution_completion_failed")
+        finally:
+            self._close_scopes()
+
+    def _close_scopes(self) -> None:
+        for scope_name in ("_span_scope", "_attributes_scope"):
+            scope = getattr(self, scope_name)
+            if scope is None:
+                continue
+            setattr(self, scope_name, None)
+            try:
+                scope.__exit__(None, None, None)
+            except Exception:
+                LOGGER.warning("langfuse_execution_close_failed")
 
 
 class Observability:
@@ -66,6 +148,36 @@ class Observability:
         except Exception:
             LOGGER.warning("langfuse_callback_unavailable")
             return None
+
+    def start_execution(
+        self,
+        *,
+        owner_id: UUID,
+        conversation_id: UUID,
+        thread_id: UUID,
+        execution_kind: str,
+    ) -> ExecutionObservation:
+        """Start a safe root trace; a broken exporter yields a harmless no-op."""
+
+        correlation_id = str(uuid4())
+        name = f"conversation.{execution_kind}"
+        metadata = {
+            "conversation_id": str(conversation_id),
+            "execution_kind": execution_kind,
+            "model": self._settings.openai_model,
+            "environment": self._settings.app_environment,
+            "correlation_id": correlation_id,
+        }
+        return ExecutionObservation(
+            client=self._client,
+            callback=self.create_callback_handler(),
+            correlation_id=correlation_id,
+            name=name,
+            user_id=self.pseudonymous_user_id(owner_id),
+            session_id=str(thread_id),
+            metadata=metadata,
+            tags=["conversation", execution_kind],
+        )
 
     def flush(self) -> None:
         """Best-effort exporter flush that must never interrupt an application flow."""

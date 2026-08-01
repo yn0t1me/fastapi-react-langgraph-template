@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from app.core.logging import APPLICATION_LOGGER_NAME
+from app.core.observability import Observability
 from app.db.checkpointer import delete_checkpoint_thread, thread_config
 from app.db.models import Conversation, Message
 from app.db.repositories import ConversationRepository
@@ -52,10 +53,12 @@ class ConversationService:
         repository: ConversationRepository,
         saver: AsyncPostgresSaver,
         graph_factory: ChatGraphFactory,
+        observability: Observability,
     ) -> None:
         self._repository = repository
         self._saver = saver
         self._graph_factory = graph_factory
+        self._observability = observability
 
     async def create(self, owner_id: UUID) -> Conversation:
         conversation = await self._repository.create_conversation(owner_id)
@@ -99,7 +102,11 @@ class ConversationService:
             raise ConversationNotFoundError
         await self._repository.commit()
         draft_stream = self._stream_draft(
-            conversation, draft, {"messages": [HumanMessage(content=content)]}
+            owner_id,
+            conversation,
+            draft,
+            {"messages": [HumanMessage(content=content)]},
+            execution_kind="chat",
         )
         try:
             async for event in draft_stream:
@@ -122,7 +129,9 @@ class ConversationService:
         if draft is None:
             raise ConversationNotFoundError
         await self._repository.commit()
-        draft_stream = self._stream_draft(conversation, draft, None)
+        draft_stream = self._stream_draft(
+            owner_id, conversation, draft, None, execution_kind="resume"
+        )
         try:
             async for event in draft_stream:
                 yield event
@@ -130,13 +139,29 @@ class ConversationService:
             await draft_stream.aclose()
 
     async def _stream_draft(
-        self, conversation: Conversation, draft: Message, input_value: object | None
+        self,
+        owner_id: UUID,
+        conversation: Conversation,
+        draft: Message,
+        input_value: object | None,
+        *,
+        execution_kind: str,
     ) -> AsyncGenerator[ChatStreamEvent]:
         text = ""
         last_flush_length = 0
         loop = asyncio.get_running_loop()
+        started_at = loop.time()
         last_flush_time = loop.time()
         completed = False
+        token_count = 0
+        event_count = 0
+        outcome = "interrupted"
+        observation = self._observability.start_execution(
+            owner_id=owner_id,
+            conversation_id=conversation.id,
+            thread_id=conversation.thread_id,
+            execution_kind=execution_kind,
+        )
         try:
             graph = self._graph_factory(self._saver)
             async for item in graph.astream(
@@ -144,6 +169,7 @@ class ConversationService:
                 config={
                     **thread_config(conversation.thread_id),
                     "recursion_limit": GRAPH_RECURSION_LIMIT,
+                    "callbacks": observation.callbacks,
                 },
                 stream_mode="messages",
             ):
@@ -151,6 +177,8 @@ class ConversationService:
                 if token is None:
                     continue
                 text += token
+                token_count += 1
+                event_count += 1
                 if (
                     len(text) - last_flush_length >= STREAM_FLUSH_CHARACTERS
                     or loop.time() - last_flush_time >= STREAM_FLUSH_SECONDS
@@ -162,13 +190,18 @@ class ConversationService:
                     last_flush_length, last_flush_time = len(text), loop.time()
                 yield ChatStreamEvent(SseEventType.TOKEN, TokenEventPayload(text=token))
         except asyncio.CancelledError:
+            outcome = "interrupted"
             await self._repository.update_message(
                 draft, content=text, status="interrupted"
             )
             await self._repository.commit()
             raise
         except ProviderConfigurationError:
-            logger.exception("conversation_stream_provider_configuration_failed")
+            outcome = "provider_configuration_error"
+            logger.exception(
+                "conversation_stream_provider_configuration_failed correlation_id=%s",
+                observation.correlation_id,
+            )
             await self._repository.update_message(
                 draft, content=text, status="interrupted"
             )
@@ -182,7 +215,11 @@ class ConversationService:
             )
             return
         except Exception:
-            logger.exception("conversation_stream_failed")
+            outcome = "failed"
+            logger.exception(
+                "conversation_stream_failed correlation_id=%s",
+                observation.correlation_id,
+            )
             await self._repository.update_message(
                 draft, content=text, status="interrupted"
             )
@@ -200,6 +237,8 @@ class ConversationService:
             )
             await self._repository.commit()
             completed = True
+            outcome = "completed"
+            event_count += 1
             yield ChatStreamEvent(SseEventType.DONE, DoneEventPayload())
         finally:
             # Disconnecting the SSE response closes this generator rather than
@@ -209,6 +248,24 @@ class ConversationService:
                     draft, content=text, status="interrupted"
                 )
                 await self._repository.commit()
+            duration_ms = round((loop.time() - started_at) * 1000)
+            observation.complete(
+                outcome=outcome,
+                duration_ms=duration_ms,
+                token_count=token_count,
+                event_count=event_count,
+            )
+            self._observability.flush()
+            logger.info(
+                "conversation_stream_finished correlation_id=%s execution_kind=%s "
+                "outcome=%s duration_ms=%s token_count=%s event_count=%s",
+                observation.correlation_id,
+                execution_kind,
+                outcome,
+                duration_ms,
+                token_count,
+                event_count,
+            )
 
 
 def _title_from_content(content: str) -> str:

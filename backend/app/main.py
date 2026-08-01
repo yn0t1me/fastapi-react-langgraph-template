@@ -11,6 +11,7 @@ from app.config import Settings, get_settings
 from app.core.auth import validate_auth_settings
 from app.core.errors import http_exception_handler, request_validation_exception_handler
 from app.core.logging import configure_logging
+from app.core.observability import Observability
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -23,6 +24,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="FastAPI LangGraph Template", version="0.1.0")
     app.state.settings = application_settings
+    app.state.observability = Observability(application_settings)
     app.add_exception_handler(
         RequestValidationError, request_validation_exception_handler
     )

@@ -87,6 +87,32 @@ class FakeGraph:
             yield item
 
 
+class FakeObservation:
+    def __init__(self) -> None:
+        self.correlation_id = "test-correlation-id"
+        self.callbacks: list[object] = [object()]
+        self.completions: list[dict[str, object]] = []
+
+    def complete(self, **kwargs: object) -> None:
+        self.completions.append(kwargs)
+
+
+class FakeObservability:
+    def __init__(self) -> None:
+        self.observations: list[FakeObservation] = []
+        self.execution_args: list[dict[str, object]] = []
+        self.flushes = 0
+
+    def start_execution(self, **kwargs: object) -> FakeObservation:
+        self.execution_args.append(kwargs)
+        observation = FakeObservation()
+        self.observations.append(observation)
+        return observation
+
+    def flush(self) -> None:
+        self.flushes += 1
+
+
 def conversation() -> Conversation:
     value = Conversation(
         owner_id=uuid4(), id=uuid4(), thread_id=uuid4(), title="New conversation"
@@ -101,7 +127,10 @@ async def test_new_turn_persists_title_user_draft_and_completed_text() -> None:
     graph = FakeGraph(
         [(AIMessageChunk(content="Hello"), {}), (AIMessageChunk(content="!"), {})]
     )
-    service = ConversationService(repository, object(), lambda _saver: graph)  # type: ignore[arg-type]
+    observability = FakeObservability()
+    service = ConversationService(  # type: ignore[arg-type]
+        repository, object(), lambda _saver: graph, observability
+    )
 
     events = [
         event
@@ -121,6 +150,14 @@ async def test_new_turn_persists_title_user_draft_and_completed_text() -> None:
         ("assistant", "complete", "Hello!"),
     ]
     assert graph.input is not None
+    assert graph.config == {
+        "configurable": {"thread_id": str(stored.thread_id)},
+        "recursion_limit": 12,
+        "callbacks": observability.observations[0].callbacks,
+    }
+    assert observability.execution_args[0]["execution_kind"] == "chat"
+    assert observability.observations[0].completions[0]["outcome"] == "completed"
+    assert observability.flushes == 1
 
 
 async def test_cancelled_turn_retains_partial_draft_as_interrupted() -> None:
@@ -134,8 +171,8 @@ async def test_cancelled_turn_retains_partial_draft_as_interrupted() -> None:
             yield (AIMessageChunk(content="partial"), {})
             raise asyncio.CancelledError
 
-    service = ConversationService(
-        repository, object(), lambda _saver: CancelledGraph([])
+    service = ConversationService(  # type: ignore[arg-type]
+        repository, object(), lambda _saver: CancelledGraph([]), FakeObservability()
     )  # type: ignore[arg-type]
     with pytest.raises(asyncio.CancelledError):
         _ = [
@@ -158,7 +195,9 @@ async def test_closed_turn_retains_partial_draft_as_interrupted() -> None:
             yield (AIMessageChunk(content="partial"), {})
             await asyncio.Event().wait()
 
-    service = ConversationService(repository, object(), lambda _saver: WaitingGraph([]))  # type: ignore[arg-type]
+    service = ConversationService(  # type: ignore[arg-type]
+        repository, object(), lambda _saver: WaitingGraph([]), FakeObservability()
+    )
     stream = service.stream_new_turn(uuid4(), stored.id, "Question")
 
     first_event = await anext(stream)
@@ -169,9 +208,47 @@ async def test_closed_turn_retains_partial_draft_as_interrupted() -> None:
     assert stored.messages[-1].content == "partial"
 
 
+async def test_resume_uses_resume_observation_and_preserves_thread_config() -> None:
+    stored = conversation()
+    stored.messages.append(
+        Message(
+            conversation_id=stored.id,
+            role="assistant",
+            status="interrupted",
+            content="partial",
+        )
+    )
+    repository = FakeRepository(stored)
+    graph = FakeGraph([(AIMessageChunk(content="continued"), {})])
+    observability = FakeObservability()
+    service = ConversationService(  # type: ignore[arg-type]
+        repository, object(), lambda _saver: graph, observability
+    )
+
+    events = [
+        event async for event in service.stream_resume(stored.owner_id, stored.id)
+    ]
+
+    assert [event.event_type for event in events] == [
+        SseEventType.TOKEN,
+        SseEventType.DONE,
+    ]
+    assert graph.input is None
+    assert graph.config == {
+        "configurable": {"thread_id": str(stored.thread_id)},
+        "recursion_limit": 12,
+        "callbacks": observability.observations[0].callbacks,
+    }
+    assert observability.execution_args[0]["execution_kind"] == "resume"
+    assert observability.observations[0].completions[0]["outcome"] == "completed"
+
+
 async def test_foreign_conversation_is_not_found() -> None:
     service = ConversationService(
-        FakeRepository(None), object(), lambda _saver: FakeGraph([])
+        FakeRepository(None),
+        object(),
+        lambda _saver: FakeGraph([]),
+        FakeObservability(),
     )  # type: ignore[arg-type]
 
     with pytest.raises(ConversationNotFoundError):
